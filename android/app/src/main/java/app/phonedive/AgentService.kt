@@ -56,9 +56,33 @@ class AgentService : AccessibilityService(), Voice.Listener {
     @Volatile var pendingProjectionIntent: Intent? = null
     private var treeRefreshJob: kotlinx.coroutines.Job? = null
     private var screenOffRegistered = false
+    // Standby captures only the local keyword. Never keep screen sharing, cloud audio or a task alive on the lock screen.
+    private var localStandby = false
+    private var wakeDeadline = 0L
+    val sessionActive: Boolean get() = sessionOn || localStandby
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (sessionOn) endSession("screen locked")
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    wakeDeadline = 0L
+                    if (sessionOn) {
+                        if (prefs.lockedWakeStandby && prefs.micMode == "wake" && VoiceService.microphoneFgsReady) pauseForLocalStandby()
+                        else endSession("screen locked")
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    if (localStandby && isDeviceInteractiveAndUnlocked()) {
+                        if (SystemClock.elapsedRealtime() <= wakeDeadline && wakeDeadline != 0L) {
+                            wakeDeadline = 0L
+                            startSession(listenNow = true)
+                        } else {
+                            wakeDeadline = 0L
+                            VoiceService.updateSessionNotification(this@AgentService, true, false)
+                            wake.start()
+                        }
+                    }
+                }
+            }
         }
     }
     private var sessionId = 0L
@@ -123,7 +147,13 @@ class AgentService : AccessibilityService(), Voice.Listener {
         apps = Apps(this)
         projectionStream = MediaProjectionStream(this)
         voice = Voice(this, prefs, this)
-        wake = WakeWord(this) { onWakeWordDetected() }
+        wake = WakeWord(this, { prefs.arabicWakeWord }, { onWakeWordDetected() }) {
+            if (localStandby) endSession("local Arabic speech unavailable")
+            else if (sessionOn) {
+                overlay.state(AgentState.IDLE)
+                overlay.agentText(Strings.of(this, prefs).getString(R.string.wake_ar_unavailable), 6000)
+            }
+        }
         agent = Agent(this)
         instance = this
         onStateChanged?.invoke()
@@ -310,9 +340,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Skydive gets 30 FPS hardware WebRTC video and all other providers get ~5 ms GPU screenshots.
      */
     fun startSession(listenNow: Boolean = false, projectionIntent: Intent? = null) {
+        if (!isDeviceInteractiveAndUnlocked()) return
         if (!prefs.hasActiveCredentials || (prefs.provider == "skydive" && projectionIntent == null &&
             pendingProjectionIntent == null && !prefs.screenshotConsent)) {
-            if (sessionOn) endSession("sharing permission needed")
+            if (sessionActive) endSession("sharing permission needed")
             val intent = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             startActivity(intent)
@@ -322,6 +353,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
             pendingProjectionIntent = projectionIntent
         }
         val withProjection = pendingProjectionIntent != null || projectionStream.isActive
+        val resumedFromStandby = localStandby
+        if (resumedFromStandby) {
+            localStandby = false
+            wakeDeadline = 0L
+            wake.stop()
+        }
         if (!sessionOn) {
             sessionId++
             sessionOn = true
@@ -330,14 +367,21 @@ class AgentService : AccessibilityService(), Voice.Listener {
             overlay.show()
             if (!screenOffRegistered) {
                 runCatching {
-                    registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
+                    registerReceiver(screenOffReceiver, IntentFilter().apply {
+                        addAction(Intent.ACTION_SCREEN_OFF)
+                        addAction(Intent.ACTION_USER_PRESENT)
+                    }, Context.RECEIVER_NOT_EXPORTED)
                     screenOffRegistered = true
                 }
             }
             val vsIntent = Intent(this, VoiceService::class.java)
                 .putExtra(VoiceService.EXTRA_WITH_PROJECTION, withProjection)
-            runCatching { startForegroundService(vsIntent) }
-                .onFailure { L.w(TAG, "foreground service failed: ${it.message}") }
+            if (!resumedFromStandby || withProjection) {
+                runCatching { startForegroundService(vsIntent) }
+                    .onFailure { L.w(TAG, "foreground service failed: ${it.message}") }
+            } else {
+                VoiceService.updateSessionNotification(this, false, false)
+            }
             agent.warm()
             apps.preload()
             TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
@@ -366,6 +410,13 @@ class AgentService : AccessibilityService(), Voice.Listener {
                     if (!started) endSession("screen sharing failed")
                 }
             }
+        }
+        // Local wake standby must not start a provider connection before an actual request.
+        if (prefs.micMode == "wake" && !listenNow) {
+            agent.stopLive()
+            voice.stop()
+            armWakeIfEnabled()
+            return
         }
         if ((prefs.provider == "skydive" && prefs.skydiveSignedIn) ||
             (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
@@ -407,6 +458,11 @@ class AgentService : AccessibilityService(), Voice.Listener {
 
     /** Call after the provider, the Live model, or the microphone mode changes. It restarts the listening setup. */
     fun applySettings() {
+        if (localStandby) {
+            // Changing settings must explicitly restart the assistant rather than silently change a listening session.
+            endSession("settings changed")
+            return
+        }
         if (!sessionOn) return
         if (prefs.provider == "skydive" && projectionStream.isActive) {
             projectionStream.stop()
@@ -421,15 +477,31 @@ class AgentService : AccessibilityService(), Voice.Listener {
 
     /** Arms the offline "Hey Jarvis" detector when micMode == "wake" and the mic is otherwise idle. */
     fun armWakeIfEnabled() {
-        if (!sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting || memory.isRecording || voice.listening) return
+        if (!isDeviceInteractiveAndUnlocked() || !sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting || memory.isRecording || voice.listening) return
         if (agent.liveClient?.micStreaming == true) return
         wake.start()
         overlay.state(AgentState.WAKE)
     }
 
     private fun onWakeWordDetected() {
+        if (localStandby) {
+            if (!prefs.lockedWakeStandby || prefs.micMode != "wake" || !VoiceService.microphoneFgsReady) {
+                endSession("standby unavailable")
+                return
+            }
+            if (isDeviceInteractiveAndUnlocked()) {
+                startSession(listenNow = true)
+            } else {
+                // A keyword alone is NOT authorization to unlock or execute. Wait for a real user unlock.
+                wakeDeadline = SystemClock.elapsedRealtime() + 15_000L
+                VoiceService.updateSessionNotification(this, true, true)
+                wake.start()
+            }
+            return
+        }
+        if (!isDeviceInteractiveAndUnlocked()) return
         if (!sessionOn || agent.busy || agent.waiting) return
-        if (agent.liveClient != null) {
+        if (agent.liveClient != null || agent.startLiveIfSelected()) {
             agent.liveClient?.setMicActive(true)
             overlay.state(AgentState.LISTENING)
         } else {
@@ -440,6 +512,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
 
     fun startRecordingMacro(name: String) {
         if (!sessionOn) startSession(listenNow = false)
+        if (!sessionOn || !isDeviceInteractiveAndUnlocked()) return
         wake.stop()
         voice.stop()
         memory.startRecording(name)
@@ -451,10 +524,37 @@ class AgentService : AccessibilityService(), Voice.Listener {
         )
     }
 
+    private fun pauseForLocalStandby() {
+        sessionOn = false
+        localStandby = true
+        wakeDeadline = 0L
+        sessionId++
+        treeRefreshJob?.cancel()
+        editorBinding = null
+        pendingProjectionIntent = null
+        projectionStream.stop()
+        memory.stopRecording(save = false)
+        agent.stopLive()
+        agent.stopTask(spoken = false)
+        voice.stop()
+        wake.stop()
+        overlay.hide()
+        onStateChanged?.invoke()
+        VoiceService.updateSessionNotification(this, true, false)
+        wake.start()
+        TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
+    }
+
+    fun onForegroundMicStopped() {
+        if (localStandby) endSession("standby microphone stopped")
+    }
+
     fun endSession(reason: String = "unknown", notice: String? = null) {
         if (reason != "service destroyed") prefs.resumeUntil = 0
-        if (!sessionOn) return
+        if (!sessionActive) return
         sessionOn = false
+        localStandby = false
+        wakeDeadline = 0L
         onStateChanged?.invoke()
         if (screenOffRegistered) {
             runCatching { unregisterReceiver(screenOffReceiver) }

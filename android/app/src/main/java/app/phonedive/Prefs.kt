@@ -40,7 +40,7 @@ class Prefs(context: Context) {
 
     // ---- Models per provider ----
     var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "MINIMAL"); set(v) = put("gemini_live_reasoning", v)
-    var geminiLiveModel: String get() = str("gemini_live_model", "gemini-live-1"); set(v) = put("gemini_live_model", v)
+    var geminiLiveModel: String get() = str("gemini_live_model", "gemini-4-live"); set(v) = put("gemini_live_model", v)
     var openaiRealtimeModel: String
         get() = when (val m = str("openai_realtime_model", "gpt-realtime-2.1")) {
             "", "gpt-realtime" -> "gpt-realtime-2.1"
@@ -101,9 +101,11 @@ class Prefs(context: Context) {
     // ---- Speaking & Voice UX ----
     // "live" (default — Skydive Hands-Free across all providers) | "smart" (Tap/Hold PTT + follow-up) | "wake" | "type"
     var micMode: String
-        get() = sp.getString("mic_mode", null) ?: "live"
+        get() = sp.getString("mic_mode", null) ?: "wake"
         set(v) = put("mic_mode", v)
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
+    var arabicWakeWord: Boolean get() = bool("arabic_wake_word", true); set(v) = put("arabic_wake_word", v)
+    var lockedWakeStandby: Boolean get() = bool("locked_wake_standby", false); set(v) = put("locked_wake_standby", v)
     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
     var languages: String get() = str("languages", "en-US,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */

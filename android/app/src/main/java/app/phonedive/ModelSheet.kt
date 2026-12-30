@@ -61,7 +61,7 @@ fun Activity.showChoices(anchor: View, choices: List<Choice>) {
     val width = px(if (choices.any { it.detail.isNotEmpty() }) 292f else 232f)
     val popup = PopupWindow(scroll, width, WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
         // The popup casts its shadow from the outline of this background.
-        setBackgroundDrawable(diveCardDrawable(d, 24f, 0x1F0C1E38, Color.WHITE))
+        setBackgroundDrawable(diveCardDrawable(d, 24f, 0x1FF7EDFF, DivePalette.CARD_FILL))
         elevation = 18f * d
         isOutsideTouchable = true
     }
@@ -72,7 +72,7 @@ fun Activity.showChoices(anchor: View, choices: List<Choice>) {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(48f)
             setPadding(px(12f), px(9f), px(12f), px(9f))
-            if (choice.selected) background = GradientDrawable().apply { cornerRadius = 18f * d; setColor(0x16218DFA) }
+            if (choice.selected) background = GradientDrawable().apply { cornerRadius = 18f * d; setColor(0x16B47BFF) }
             isSelected = choice.selected
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -156,11 +156,11 @@ class ModelSheet(
             layoutDirection = activity.window.decorView.layoutDirection
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(DivePalette.SKY_CALM_TOP, 0xFFF8FCFF.toInt(), Color.WHITE),
+                intArrayOf(DivePalette.SKY_CALM_TOP, 0xFF221137.toInt(), DivePalette.SKY_SHEET),
             ).apply { val r = 32f * d; cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
             setPadding(dp(12f), dp(10f), dp(16f), dp(12f))
             addView(View(activity).apply {
-                background = GradientDrawable().apply { cornerRadius = 99f * d; setColor(0x330C1E38) }
+                background = GradientDrawable().apply { cornerRadius = 99f * d; setColor(0x33F7EDFF) }
             }, LinearLayout.LayoutParams(dp(38f), dp(4f)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12f) })
             addView(columns, LinearLayout.LayoutParams(-1, fullHeight))
             setOnApplyWindowInsetsListener { v, insets ->
@@ -199,7 +199,7 @@ class ModelSheet(
                 minimumHeight = dp(56f)
                 contentDescription = p.title
                 isSelected = open
-                if (open) background = diveCardDrawable(d, 18f, 0x55218DFA, Color.WHITE)
+                if (open) background = diveCardDrawable(d, 18f, 0x55B47BFF, DivePalette.CARD_FILL)
                 addView(activity.iconView(p.icon, if (open || active) DivePalette.SKY_DEEP else DivePalette.DETAIL),
                     LinearLayout.LayoutParams(dp(22f), dp(22f)))
                 addView(TextView(activity).apply {
@@ -283,7 +283,7 @@ class ModelSheet(
         minimumHeight = dp(50f)
         setPadding(dp(14f), dp(9f), dp(12f), dp(9f))
         isSelected = selected
-        background = if (selected) diveCardDrawable(d, 18f, 0x66218DFA, Color.WHITE) else null
+        background = if (selected) diveCardDrawable(d, 18f, 0x66B47BFF, DivePalette.FIELD_FILL) else null
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4f) }
         val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(text(name, 15f, DivePalette.INK, bold = selected))
@@ -297,7 +297,7 @@ class ModelSheet(
     private fun addOptions() {
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = diveCardDrawable(d, 20f, 0x140C1E38, Color.WHITE)
+            background = diveCardDrawable(d, 20f, 0x14F7EDFF, DivePalette.CARD_FILL)
         }
         reasoning()?.let { (value, choices) ->
             card.addView(optionRow(str(R.string.label_reasoning), value) { row -> activity.showChoices(row, choices) })
@@ -402,7 +402,7 @@ class ModelSheet(
             setTextColor(DivePalette.INK)
             setHintTextColor(DivePalette.MUTED)
             setPadding(dp(14f), dp(13f), dp(14f), dp(13f))
-            background = diveCardDrawable(d, 16f, 0x260C1E38, Color.WHITE)
+            background = diveCardDrawable(d, 16f, 0x26F7EDFF, DivePalette.CARD_FILL)
             maskSecret()
         }
         body.addView(field, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10f) })

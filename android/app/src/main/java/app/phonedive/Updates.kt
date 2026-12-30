@@ -6,9 +6,9 @@ import okhttp3.Request
 
 /** Finds out if GitHub has a newer APK. It sends nothing about the user or the phone. */
 object Updates {
-    const val APK_URL = "https://github.com/tamtom/phonedive/releases/latest/download/PhoneDive.apk"
+    const val APK_URL = "https://github.com/qais9913/phonedive/releases/latest/download/PhoneDive.apk"
     const val CHECK_EVERY_MS = 12 * 60 * 60_000L
-    private const val LATEST_URL = "https://github.com/tamtom/phonedive/releases/latest"
+    private const val LATEST_URL = "https://github.com/qais9913/phonedive/releases/latest"
 
     /** The newest version, such as "1.0.5", or null without an answer. GitHub redirects this address to the newest tag. */
     suspend fun latest(): String? = withContext(Dispatchers.IO) {

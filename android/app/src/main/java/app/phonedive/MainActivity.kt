@@ -123,10 +123,10 @@ class MainActivity : Activity() {
     private val textMuted = DivePalette.DETAIL
     private val textHint = DivePalette.MUTED
     private val accentBlue = DivePalette.SKY_BLUE
-    private val accentBlueDeep = DivePalette.SKY_DEEP
+    private val accentBlueDeep = DivePalette.SKY_CYAN
     private val accentGreen = DivePalette.SEA
     private val accentRed = DivePalette.CORAL_DEEP
-    private val dialogTheme = android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+    private val dialogTheme = android.R.style.Theme_DeviceDefault_Dialog_Alert
 
     override fun attachBaseContext(newBase: Context) {
         val lang = Prefs(newBase).appLanguage
@@ -259,7 +259,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(4f), 0, dp(4f))
         }
         heroCloud = DiveCloudView(this)
-        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(6f) })
+        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(216f), dp(216f)).apply { bottomMargin = dp(6f) })
 
         heroHeadline = TextView(this).apply {
             text = getString(R.string.hero_headline_ready)
@@ -316,7 +316,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(dp(20f), dp(6f), dp(6f), dp(6f))
-            background = diveCardDrawable(d, 999f, Color.WHITE, bgField)
+            background = diveCardDrawable(d, 999f, strokeSubtle, bgField)
             applySkyElevation(6f)
         }
         val quickInput = EditText(this).apply {
@@ -431,6 +431,17 @@ class MainActivity : Activity() {
         voiceCard.addView(ttsExtra, lp(bottom = 8))
 
         voiceCard.addView(divider(), lp(top = 4, bottom = 6))
+        voiceCard.addView(switchRow(getString(R.string.switch_arabic_wake), prefs.arabicWakeWord) {
+            prefs.arabicWakeWord = it
+            AgentService.instance?.applySettings()
+            refresh()
+        })
+        voiceCard.addView(mutedText(getString(R.string.hint_arabic_wake)), lp(bottom = 8))
+        voiceCard.addView(switchRow(getString(R.string.switch_locked_wake), prefs.lockedWakeStandby) {
+            prefs.lockedWakeStandby = it
+            AgentService.instance?.applySettings()
+        })
+        voiceCard.addView(mutedText(getString(R.string.hint_locked_wake)), lp(bottom = 8))
         voiceCard.addView(switchRow(getString(R.string.switch_volume_ptt), prefs.volumePtt) { prefs.volumePtt = it })
         voiceCard.addView(switchRow(getString(R.string.switch_quiet_after_actions), prefs.quietAfterActions) { prefs.quietAfterActions = it })
         voiceCard.addView(mutedText(getString(R.string.hint_quiet_after_actions)), lp(bottom = 8))
@@ -626,7 +637,7 @@ class MainActivity : Activity() {
             openAccessibilitySettings()
             return
         }
-        if (svc.sessionOn) {
+        if (svc.sessionActive) {
             svc.endSession("hub")
             refresh()
             return
@@ -642,7 +653,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_AND_START)
             return
         }
-        launchSessionWithOptionalProjection(svc, wantVoice)
+        launchSessionWithOptionalProjection(svc, wantVoice && prefs.micMode != "wake")
     }
 
     private fun submitRequest(svc: AgentService, text: String) {
@@ -718,7 +729,7 @@ class MainActivity : Activity() {
             val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (!granted) { refresh(); return }
             AgentService.instance?.let { svc ->
-                launchSessionWithOptionalProjection(svc, prefs.micMode != "type")
+                launchSessionWithOptionalProjection(svc, prefs.micMode != "type" && prefs.micMode != "wake")
             }
         }
         if (requestCode == REQ_SETUP_MIC &&
@@ -786,7 +797,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         val access = AgentService.instance != null
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val on = AgentService.instance?.sessionOn == true
+        val on = AgentService.instance?.sessionActive == true
 
         (statusDot.background as GradientDrawable).setColor(when {
             on -> accentGreen
@@ -816,14 +827,14 @@ class MainActivity : Activity() {
             else -> R.string.btn_start_diving
         })
         startButton.background = when {
-            !access -> diveGradientPill(d, 0xFF47607F.toInt(), 0xFF2E425B.toInt())
+            !access -> diveGradientPill(d, 0xFFCAB4E2.toInt(), 0xFF3D2658.toInt())
             on -> diveGradientPill(d, DivePalette.CORAL, DivePalette.CORAL_DEEP)
             else -> diveGradientPill(d, DivePalette.SKY_START, DivePalette.SKY_DEEP)
         }
         startButton.applySkyElevation(6f, when {
-            !access -> 0x260C1E38
-            on -> 0x48D93F41
-            else -> 0x52218DFA
+            !access -> 0x26F7EDFF
+            on -> 0x48C7356D
+            else -> 0x52B47BFF
         })
 
         renderSetupBanner(access, mic)
@@ -943,7 +954,7 @@ class MainActivity : Activity() {
     private fun currentStepView(step: SetupStep) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(15f), dp(14f), dp(15f), dp(14f))
-        background = diveFieldDrawable(d, 18f, 0x45218DFA)
+        background = diveFieldDrawable(d, 18f, 0x45B47BFF)
         addView(TextView(this@MainActivity).apply {
             text = getString(step.titleRes); textSize = 16f; setTextColor(textPrimary); setTypeface(typeface, Typeface.BOLD)
         }, lp(bottom = 4))
@@ -1078,7 +1089,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14f), dp(13f), dp(14f), dp(13f))
-            background = rounded(Color.WHITE, 16f, strokeSubtle)
+            background = rounded(bgCard, 16f, strokeSubtle)
             addView(iconView(Assistants.provider(provider).icon, accentBlue), LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginEnd = dp(12f) })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1146,7 +1157,7 @@ class MainActivity : Activity() {
             setImageResource(picture)
             adjustViewBounds = true
             contentDescription = getString(description)
-            background = rounded(Color.WHITE, 14f)
+            background = rounded(bgCard, 14f)
             foreground = rounded(Color.TRANSPARENT, 14f, strokeSubtle)
             clipToOutline = true
         }, lp(bottom = 8))
@@ -1316,8 +1327,8 @@ class MainActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(if (primary) 46f else 42f)
         setPaddingRelative(dp(if (primary) 16f else 13f), 0, dp(if (menu) 9f else 15f), 0)
-        background = diveCardDrawable(d, 999f, Color.WHITE, if (primary) Color.WHITE else bgCard)
-        applySkyElevation(if (primary) 5f else 2f, 0x260C1E38)
+        background = diveCardDrawable(d, 999f, strokeSubtle, if (primary) bgField else bgCard)
+        applySkyElevation(if (primary) 5f else 2f, 0x26F7EDFF)
         val iconSize = dp(if (primary) 20f else 17f)
         addView(iconView(icon, if (primary) accentBlueDeep else textMuted), LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = dp(8f) })
         contentDescription = label
@@ -1413,8 +1424,8 @@ class MainActivity : Activity() {
         val cardBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-            background = diveCardDrawable(d, 22f, 0x66D93F41, 0xEEFFFFFF.toInt())
-            applySkyElevation(4f, 0x33D93F41)
+            background = diveCardDrawable(d, 22f, 0x66C7356D, 0xEEFFFFFF.toInt())
+            applySkyElevation(4f, 0x33C7356D)
         }
         val titleRes = when (fault.code) {
             60 -> R.string.fault_pd60_title
@@ -1510,9 +1521,9 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
                 background = rounded(
-                    if (active) 0x1D218DFA else Color.TRANSPARENT,
+                    if (active) 0x1DB47BFF else Color.TRANSPARENT,
                     14f,
-                    if (active) 0x66218DFA else 0
+                    if (active) 0x66B47BFF else 0
                 )
                 setOnClickListener {
                     prefs.provider = id
@@ -1526,7 +1537,7 @@ class MainActivity : Activity() {
             val dot = View(this).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (active) accentBlue else 0x330C1E38)
+                    setColor(if (active) accentBlue else 0x33F7EDFF)
                 }
             }
             row.addView(dot, LinearLayout.LayoutParams(dp(9f), dp(9f)).apply { marginEnd = dp(10f) })
@@ -2191,7 +2202,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = rounded(
-                if (active) 0x1D218DFA else bgField,
+                if (active) 0x1DB47BFF else bgField,
                 12f,
                 if (active) accentBlue else strokeSubtle
             )
@@ -2413,7 +2424,7 @@ class MainActivity : Activity() {
     private fun segmentedContainer() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
-        background = rounded(0x100C1E38, 14f, strokeSubtle)
+        background = rounded(0x10F7EDFF, 14f, strokeSubtle)
     }
 
     private fun segmentBtn(label: String, active: Boolean, onClick: () -> Unit) = TextView(this).apply {
@@ -2480,6 +2491,7 @@ class MainActivity : Activity() {
     private fun pillButton(label: String, color: Int, large: Boolean = false, onClick: () -> Unit) = Button(this).apply {
         text = label; isAllCaps = false; textSize = if (large) 16.5f else 15f; setTextColor(Color.WHITE)
         setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        if (color == accentGreen) setTextColor(0xFF15281F.toInt())
         minHeight = dp(if (large) 58f else 50f)
         background = when (color) {
             accentBlue -> diveGradientPill(d, DivePalette.SKY_START, DivePalette.SKY_DEEP)
@@ -2487,7 +2499,7 @@ class MainActivity : Activity() {
             accentGreen -> diveGradientPill(d, DivePalette.SEA_LIGHT, DivePalette.SEA)
             else -> rounded(color, 999f)
         }
-        applySkyElevation(if (large) 5f else 3f, if (color == accentRed) 0x45D93F41 else 0x45218DFA)
+        applySkyElevation(if (large) 5f else 3f, if (color == accentRed) 0x45C7356D else 0x45B47BFF)
         setPadding(dp(20f), dp(if (large) 15f else 12f), dp(20f), dp(if (large) 15f else 12f))
         setOnClickListener { onClick() }
     }

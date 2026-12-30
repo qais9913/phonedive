@@ -4,6 +4,8 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.BitmapFactory
+import android.graphics.RectF
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
@@ -34,36 +36,36 @@ import kotlin.math.sin
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFF0C1E38.toInt()
-    const val DETAIL = 0xFF47607F.toInt()
-    const val MUTED = 0xFF69819E.toInt()
-    const val HAIRLINE = 0x180C1E38
+    const val INK = 0xFFF7EDFF.toInt()
+    const val DETAIL = 0xFFCAB4E2.toInt()
+    const val MUTED = 0xFFA991C8.toInt()
+    const val HAIRLINE = 0x33D3ABE9
 
     // Sky canvas
-    const val SKY_TOP = 0xFFCEEAFF.toInt()
-    const val SKY_CALM_TOP = 0xFFE2F2FF.toInt()
-    const val SKY_SHEET = 0xFFEFF7FE.toInt()
-    const val CARD_FILL = 0xDCFFFFFF.toInt()
-    const val FIELD_FILL = 0xEEFFFFFF.toInt()
+    const val SKY_TOP = 0xFF260A42.toInt()
+    const val SKY_CALM_TOP = 0xFF1D0B32.toInt()
+    const val SKY_SHEET = 0xFF170821.toInt()
+    const val CARD_FILL = 0xFF28143C.toInt()
+    const val FIELD_FILL = 0xFF351C4B.toInt()
 
     // App icon brand accents
-    const val SKY_BLUE = 0xFF218DFA.toInt()
-    const val SKY_START = 0xFF2693FC.toInt()
-    const val SKY_DEEP = 0xFF106CE2.toInt()
-    const val SKY_CYAN = 0xFF4CC2F9.toInt()
-    const val SUN_GOLD = 0xFFF5AD3D.toInt()
-    const val SUN_GLOW = 0xFFFFE4AD.toInt()
-    const val CORAL = 0xFFF0654A.toInt()
-    const val CORAL_DEEP = 0xFFD93F41.toInt()
-    const val SEA = 0xFF0D9488.toInt()
-    const val SEA_LIGHT = 0xFF14B8A6.toInt()
+    const val SKY_BLUE = 0xFFB47BFF.toInt()
+    const val SKY_START = 0xFF772AC6.toInt()
+    const val SKY_DEEP = 0xFFB233BC.toInt()
+    const val SKY_CYAN = 0xFFCF9EFF.toInt()
+    const val SUN_GOLD = 0xFFF6BC72.toInt()
+    const val SUN_GLOW = 0xFFE9ACF5.toInt()
+    const val CORAL = 0xFFE25B81.toInt()
+    const val CORAL_DEEP = 0xFFC7356D.toInt()
+    const val SEA = 0xFF6CDFBA.toInt()
+    const val SEA_LIGHT = 0xFF94E8D0.toInt()
 
     enum class Hue(val start: Int, val end: Int) {
-        SKY(0xFFBDE6FF.toInt(), 0xFF78C4FC.toInt()),
-        SUN(0xFFFFEDBD.toInt(), 0xFFFCBC78.toInt()),
-        CORAL(0xFFFFDBCF.toInt(), 0xFFFA9F8E.toInt()),
-        CLOUD(0xFFCCF5FF.toInt(), 0xFF8CDDFB.toInt()),
-        TEAL(0xFFC2F7ED.toInt(), 0xFF7FE0D4.toInt()),
+        SKY(0xFF7542A8.toInt(), 0xFF49246D.toInt()),
+        SUN(0xFF75428F.toInt(), 0xFF522B70.toInt()),
+        CORAL(0xFF713458.toInt(), 0xFF51203F.toInt()),
+        CLOUD(0xFF7952B5.toInt(), 0xFF4C347D.toInt()),
+        TEAL(0xFF276858.toInt(), 0xFF173D37.toInt()),
     }
 }
 
@@ -84,7 +86,7 @@ fun applyLightEdgeToEdge(activity: Activity) {
             try {
                 val flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                w.insetsController?.setSystemBarsAppearance(flags, flags)
+                w.insetsController?.setSystemBarsAppearance(0, flags)
             } catch (_: Throwable) {
             }
         }
@@ -92,16 +94,16 @@ fun applyLightEdgeToEdge(activity: Activity) {
 }
 
 /** Applies airy blue-navy tinted shadow styling on API 28+ so frosted cards float cleanly on the sky. */
-fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x330C1E38) {
+fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x33F7EDFF) {
     val d = resources.displayMetrics.density
     elevation = elevationDp * d
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        outlineAmbientShadowColor = 0x160C1E38
+        outlineAmbientShadowColor = 0x16F7EDFF
         outlineSpotShadowColor = spotTint
     }
 }
 
-fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = Color.WHITE, fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
+fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = DivePalette.HAIRLINE, fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
     GradientDrawable().apply {
         setColor(fillColor)
         cornerRadius = radiusDp * d
@@ -125,7 +127,7 @@ fun diveQuietPill(d: Float, radiusDp: Float = 999f): GradientDrawable =
     GradientDrawable().apply {
         setColor(DivePalette.FIELD_FILL)
         cornerRadius = radiusDp * d
-        setStroke((1f * d).toInt().coerceAtLeast(1), 0x1D0C1E38)
+        setStroke((1f * d).toInt().coerceAtLeast(1), 0x1DF7EDFF)
     }
 
 fun diveBadgeDrawable(d: Float, hue: DivePalette.Hue, radiusDp: Float = 11f): GradientDrawable =
@@ -157,32 +159,32 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
         val topColor = if (calm) DivePalette.SKY_CALM_TOP else DivePalette.SKY_TOP
         baseShader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(topColor, Color.WHITE, DivePalette.SKY_SHEET),
+            intArrayOf(topColor, 0xFF1D0B32.toInt(), DivePalette.SKY_SHEET),
             floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP,
         )
-        val mul = if (calm) 0.62f else 1f
+        val mul = if (calm) 0.28f else 0.50f
         fun alphaColor(rgb: Int, a: Float): Int =
             ((a * mul * 255f).toInt().coerceIn(0, 255) shl 24) or (rgb and 0x00FFFFFF)
 
         bloomAzure = RadialGradient(
             w * 0.02f, h * (if (calm) 0.02f else 0.14f), r * 0.90f,
-            intArrayOf(alphaColor(0x4DBBFF, 0.46f), 0x004DBBFF),
+            intArrayOf(alphaColor(0x4DBBFF, 0.46f), 0x009C41F9),
             null, Shader.TileMode.CLAMP,
         )
         bloomSun = RadialGradient(
             w * 0.58f, h * (if (calm) -0.02f else 0.04f), r * 0.68f,
-            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.68f), 0x00FFE4AD),
+            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.68f), 0x00E9ACF5),
             null, Shader.TileMode.CLAMP,
         )
         bloomCyan = RadialGradient(
             w * 0.08f, h * (if (calm) 0.32f else 0.46f), r * 0.76f,
-            intArrayOf(alphaColor(0x73DBFF, 0.40f), 0x0073DBFF),
+            intArrayOf(alphaColor(0x73DBFF, 0.40f), 0x007841D2),
             null, Shader.TileMode.CLAMP,
         )
         bloomCoral = RadialGradient(
             w * 0.96f, h * (if (calm) 0.24f else 0.38f), r * 0.66f,
-            intArrayOf(alphaColor(0xFFCFC0, 0.42f), 0x00FFCFC0),
+            intArrayOf(alphaColor(0xFFCFC0, 0.42f), 0x00DB36D7),
             null, Shader.TileMode.CLAMP,
         )
         lastW = bounds.width()
@@ -245,7 +247,7 @@ internal object DiveGliderPainter {
 
         // Soft drop shadow under the origami glider
         paint.shader = null
-        paint.color = if (outlined) 0x1E0C1E38 else 0x360C1E38
+        paint.color = if (outlined) 0x1EF7EDFF else 0x36F7EDFF
         path.reset()
         path.moveTo(x(0.10f), y(0.47f))
         path.lineTo(x(0.92f), y(0.76f))
@@ -307,7 +309,7 @@ internal object DiveGliderPainter {
         paint.shader = null
 
         if (outlined) {
-            edgePaint.color = 0x520C1E38
+            edgePaint.color = 0x52F7EDFF
             edgePaint.strokeWidth = (size * 0.036f).coerceAtLeast(1.3f)
             path.reset()
             path.moveTo(x(0.07f), y(0.41f))
@@ -326,10 +328,15 @@ internal object DiveGliderPainter {
 
 /** Crisp vector header wordmark emblem showing PhoneDive's Origami Glider. */
 class DiveGliderView(context: Context) : View(context) {
+    private val mark = BitmapFactory.decodeResource(resources, R.drawable.malak_brand)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     override fun onDraw(canvas: Canvas) {
         val side = min(width, height).toFloat()
-        if (side <= 0f) return
-        DiveGliderPainter.draw(canvas, (width - side) / 2f, (height - side) / 2f, side, outlined = true)
+        if (side <= 0f || mark == null) return
+        val rect = RectF((width-side)/2f, (height-side)/2f, (width+side)/2f, (height+side)/2f)
+        val clip = Path().apply { addRoundRect(rect, side*.24f, side*.24f, Path.Direction.CW) }
+        val save = canvas.save(); canvas.clipPath(clip)
+        canvas.drawBitmap(mark, null, rect, paint); canvas.restoreToCount(save)
     }
 }
 
@@ -424,147 +431,34 @@ class DiveCloudView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
-    private fun buildCloudPath(cx: Float, cy: Float, side: Float) {
-        cloudPath.reset()
-        val turn = (Math.PI / 3.0)
-        fun px(angle: Double, r: Double) = (cx + side * r * cos(angle)).toFloat()
-        fun py(angle: Double, r: Double) = (cy + side * r * sin(angle)).toFloat()
-        for (n in 0 until 6) {
-            val a = n * turn + 0.14
-            val sx = px(a - turn * 0.45, 0.457)
-            val sy = py(a - turn * 0.45, 0.457)
-            if (n == 0) cloudPath.moveTo(sx, sy)
-            cloudPath.cubicTo(
-                px(a - 0.247, 0.555), py(a - 0.247, 0.555),
-                px(a + 0.247, 0.555), py(a + 0.247, 0.555),
-                px(a + turn * 0.45, 0.457), py(a + turn * 0.45, 0.457),
-            )
-            cloudPath.quadTo(
-                px(a + turn * 0.50, 0.444), py(a + turn * 0.50, 0.444),
-                px(a + turn * 0.55, 0.457), py(a + turn * 0.55, 0.457),
-            )
-        }
-        cloudPath.close()
-    }
-
+    private val mark = BitmapFactory.decodeResource(resources, R.drawable.malak_brand)
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val side = min(w, h) * 0.78f
-        val cx = w / 2f
-        val cy = h / 2f
+        val side = min(width, height).toFloat() * .82f
+        if (side <= 0 || mark == null) return
+        val cx = width / 2f; val cy = height / 2f
         val wave = sin(phase.toDouble()).toFloat()
-        val d = resources.displayMetrics.density
-        val bobY = wave * 2.8f * d
-        val breathScale = if (live) 1.0f + 0.032f * wave else 1.0f + 0.012f * wave
-
-        val rootSave = canvas.save()
-        canvas.translate(0f, bobY)
-        canvas.scale(breathScale, breathScale, cx, cy)
-        val left = cx - side / 2f
-        val top = cy - side / 2f
-
-        // Soft colored ambient halo beneath the cloud
-        val haloColor = when {
-            alert -> 0x48D93F41
-            live -> 0x480D9488
-            else -> 0x45218DFA
-        }
-        glowPaint.shader = RadialGradient(
-            cx, cy + side * 0.08f, side * 0.62f,
-            intArrayOf(haloColor, 0x00218DFA), null, Shader.TileMode.CLAMP,
-        )
-        canvas.drawCircle(cx, cy + side * 0.08f, side * 0.62f, glowPaint)
-
-        buildCloudPath(cx, cy, side)
-
-        // Clipped multi-layer iridescent glass cloud fill
+        val scale = 1f + (if (live) .025f else .01f) * wave
         val save = canvas.save()
-        canvas.clipPath(cloudPath)
-
-        val baseColors = when {
-            alert -> intArrayOf(DivePalette.SUN_GOLD, DivePalette.CORAL, DivePalette.CORAL_DEEP)
-            live -> intArrayOf(0xFF4CEBD6.toInt(), DivePalette.SEA_LIGHT, DivePalette.SKY_BLUE, DivePalette.SUN_GOLD)
-            else -> intArrayOf(0xFF62D8FF.toInt(), DivePalette.SKY_BLUE, DivePalette.SKY_DEEP, 0xFFFCAB70.toInt())
-        }
-        fillPaint.shader = LinearGradient(left, top, left + side, top + side, baseColors, null, Shader.TileMode.CLAMP)
-        canvas.drawRect(left, top, left + side, top + side, fillPaint)
-
-        // Top warm sunlit golden halo (honoring AppIcon zenith)
-        fillPaint.shader = RadialGradient(
-            left + side * (0.50f + wave * 0.05f), top + side * 0.10f, side * 0.46f,
-            intArrayOf(0xB8FFE4AD.toInt(), 0x00FFE4AD), null, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(left, top, left + side, top + side, fillPaint)
-
-        // Moving bright sky-cyan internal bloom
-        fillPaint.shader = RadialGradient(
-            left + side * (0.28f + wave * 0.10f), top + side * 0.42f, side * 0.50f,
-            intArrayOf(if (alert) 0x44FFF2CC else 0xD46BE8FF.toInt(), 0x006BE8FF), null, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(left, top, left + side, top + side, fillPaint)
-
-        // Warm coral-amber sunset shimmer on lower right
-        fillPaint.shader = RadialGradient(
-            left + side * 0.78f, top + side * 0.86f, side * 0.42f,
-            intArrayOf(if (alert) 0xD8F0654A.toInt() else 0x9EF0654A.toInt(), 0x00F0654A), null, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(left, top, left + side, top + side, fillPaint)
-
-        // Glossy top-left white specular highlight
-        fillPaint.shader = RadialGradient(
-            left + side * (0.31f + wave * 0.03f), top + side * 0.16f, side * 0.21f,
-            intArrayOf(0xD8FFFFFF.toInt(), 0x44FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(left, top, left + side, top + side, fillPaint)
-
-        // Subtle lower-right glass caustic
-        fillPaint.shader = RadialGradient(
-            left + side * 0.79f, top + side * 0.75f, side * 0.13f,
-            intArrayOf(0x8EFFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(left, top, left + side, top + side, fillPaint)
-
-        // Soft blown-glass frosted inner rim (flush with edge, zero detached ring)
+        canvas.translate(0f, wave * 2f * resources.displayMetrics.density)
+        canvas.scale(scale, scale, cx, cy)
+        val r = side / 2f
+        glowPaint.shader = RadialGradient(cx, cy, r*1.24f, intArrayOf(0x44D75DFF, 0x008539ED), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, r*1.24f, glowPaint)
+        glowPaint.shader = null
+        val rect = RectF(cx-r, cy-r, cx+r, cy+r)
+        val clip = Path().apply { addRoundRect(rect, side*.29f, side*.29f, Path.Direction.CW) }
+        val clipped = canvas.save(); canvas.clipPath(clip)
+        canvas.drawBitmap(mark, null, rect, markPaint); canvas.restoreToCount(clipped)
+        strokePaint.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, intArrayOf(0xB9E9B6FF.toInt(), 0x66A966ED, 0xA8F42FCB.toInt()), null, Shader.TileMode.CLAMP)
+        strokePaint.strokeWidth = (side*.008f).coerceAtLeast(1f)
+        canvas.drawRoundRect(rect, side*.29f, side*.29f, strokePaint)
         strokePaint.shader = null
-        strokePaint.color = 0x80FFFFFF.toInt()
-        strokePaint.strokeWidth = side * 0.085f
-        canvas.drawPath(cloudPath, strokePaint)
-
-        strokePaint.color = 0xE6FFFFFF.toInt()
-        strokePaint.strokeWidth = side * 0.026f
-        canvas.drawPath(cloudPath, strokePaint)
-
-        canvas.restoreToCount(save)
-
-        // Delicate specular sky-glass edge flush on the cloud silhouette
-        strokePaint.color = if (alert) 0x3AD93F41 else 0x38218DFA
-        strokePaint.strokeWidth = (side * 0.006f).coerceAtLeast(1.2f)
-        canvas.drawPath(cloudPath, strokePaint)
-
-        // Foreground icon inside the cloud
-        if (alert) {
-            symbolPaint.strokeWidth = side * 0.075f
-            symbolPaint.style = Paint.Style.STROKE
-            canvas.drawLine(cx, cy - side * 0.17f, cx, cy + side * 0.05f, symbolPaint)
+        if (live || alert) {
+            symbolPaint.color = if (alert) 0xFFFF829A.toInt() else 0xFFE9BDFF.toInt()
             symbolPaint.style = Paint.Style.FILL
-            canvas.drawCircle(cx, cy + side * 0.165f, side * 0.044f, symbolPaint)
-        } else if (live) {
-            // Crisp 3-bar live voice waveform
-            symbolPaint.style = Paint.Style.STROKE
-            symbolPaint.strokeWidth = side * 0.068f
-            val h1 = side * (0.11f + 0.04f * sin((phase * 2f).toDouble()).toFloat())
-            val h2 = side * (0.20f + 0.05f * cos((phase * 2.4f).toDouble()).toFloat())
-            val h3 = side * (0.12f - 0.04f * sin((phase * 1.8f).toDouble()).toFloat())
-            val dx = side * 0.13f
-            canvas.drawLine(cx - dx, cy - h1, cx - dx, cy + h1, symbolPaint)
-            canvas.drawLine(cx, cy - h2, cx, cy + h2, symbolPaint)
-            canvas.drawLine(cx + dx, cy - h3, cx + dx, cy + h3, symbolPaint)
-        } else {
-            val gliderSize = side * 0.60f
-            DiveGliderPainter.draw(canvas, cx - gliderSize / 2f - side * 0.01f, cy - gliderSize / 2f + side * 0.01f, gliderSize, outlined = false)
+            canvas.drawCircle(cx+r*.78f, cy+r*.78f, side*.035f, symbolPaint)
         }
-        canvas.restoreToCount(rootSave)
+        canvas.restoreToCount(save)
     }
 }

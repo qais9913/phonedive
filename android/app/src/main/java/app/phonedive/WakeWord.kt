@@ -30,7 +30,7 @@ import kotlin.math.sqrt
  *     -> embedding_model.onnx on [1, 76, 32, 1] -> 96-dim speech embedding
  *     -> hey_jarvis_v0.1.onnx on [1, 16, 96] -> probability [0..1]
  */
-class WakeWord(private val context: Context, private val onWake: () -> Unit) {
+internal class JarvisWakeWord(private val context: Context, private val onWake: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var env: OrtEnvironment? = null
     private var melSession: OrtSession? = null

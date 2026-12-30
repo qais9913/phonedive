@@ -94,7 +94,12 @@ class Agent(private val svc: AgentService) {
         }
         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
         val onMicSleepCb: () -> Unit = {
-            if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)
+            if (prefs.micMode == "wake") main.post {
+                if (svc.sessionOn && prefs.micMode == "wake" && liveClient?.micStreaming != true) {
+                    stopLive()
+                    svc.armWakeIfEnabled()
+                }
+            } else svc.overlay.state(AgentState.IDLE)
         }
         val onErrCb: (String) -> Unit = { err ->
             AgentService.recordFault(providerDisplayName(), err)
@@ -326,7 +331,9 @@ class Agent(private val svc: AgentService) {
         }
 
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
-        if (liveClient != null && (prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime")) {
+        if ((prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime") &&
+            (liveClient != null || startLiveIfSelected())) {
+            svc.wake.stop()
             liveClient?.sendText(trimmed)
             return
         }
@@ -398,11 +405,16 @@ class Agent(private val svc: AgentService) {
             svc.overlay.toggleCommandBar()
             return
         }
+        if (liveClient == null && prefs.micMode == "wake" && startLiveIfSelected()) {
+            svc.wake.stop()
+            liveClient?.setMicActive(true)
+            return
+        }
         if (liveClient != null) {
             val next = !(liveClient!!.micStreaming)
             if (next) svc.wake.stop()
             liveClient!!.setMicActive(next)
-            if (!next && prefs.micMode == "wake") svc.armWakeIfEnabled()
+            if (!next && prefs.micMode == "wake") { stopLive(); svc.armWakeIfEnabled() }
             return
         }
         if (svc.voice.listening) {
@@ -417,7 +429,7 @@ class Agent(private val svc: AgentService) {
 
     fun pttDown() {
         svc.wake.stop()
-        if (liveClient != null) {
+        if (liveClient != null || (prefs.micMode == "wake" && startLiveIfSelected())) {
             liveClient?.setMicActive(true, hold = true)
             return
         }
@@ -485,6 +497,7 @@ class Agent(private val svc: AgentService) {
 
     fun warm() {
         planner = makePlanner()
+        if (prefs.micMode == "wake") return
         scope.launch(Dispatchers.IO) { planner?.warm(Prompt.systemPrompt(prefs.provider, prefs.languageMode, prefs.yoloMode)) }
     }
 
