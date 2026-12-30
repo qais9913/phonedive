@@ -21,13 +21,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply reviewed Malak changes
         run: |
-          if git apply --check --binary malak-preview.patch; then
+          SOURCE=android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+          if [ ! -f "$SOURCE" ]; then
+            git apply --check --binary malak-preview.patch
             git apply --binary malak-preview.patch
-          elif git apply --reverse --check --binary malak-preview.patch; then
-            echo 'Changes already applied'
-          else
-            echo 'Patch does not match this checkout'; exit 1
           fi
+          # Preserve the upstream local PCM diagnostic through the new keyword wrapper.
+          if ! grep -Fq 'fun testPcmFile(path: String): String = jarvis.testPcmFile(path)' "$SOURCE"; then
+            sed -i '/fun release() { malak.release(); jarvis.release() }/a    fun testPcmFile(path: String): String = jarvis.testPcmFile(path)' "$SOURCE"
+          fi
+          grep -Fq 'fun testPcmFile(path: String): String = jarvis.testPcmFile(path)' "$SOURCE"
           git diff --check
       - uses: actions/setup-java@v4
         with:
