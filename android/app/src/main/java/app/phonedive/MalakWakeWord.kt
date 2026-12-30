@@ -5,23 +5,22 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 
-/** Local trained wake phrase, with the original offline Jarvis detector as an explicit alternative. */
+/** Only the owner-trained wake phrase is enabled; no bundled branded hotword. */
 class WakeWord(context: Context, private val arabic: () -> Boolean, onWake: () -> Unit, onUnavailable: () -> Unit) {
-    private val jarvis = JarvisWakeWord(context, onWake)
-    private val malak = MalakWakeWord(context, onWake, onUnavailable)
-    val active get() = jarvis.active || malak.active
-    val diagnostic get() = if (arabic()) malak.diagnostic else "Hey Jarvis"
-    fun start() { if (arabic()) { jarvis.stop(); malak.start() } else { malak.stop(); jarvis.start() } }
-    fun stop() { malak.stop(); jarvis.stop() }
-    fun release() { malak.release(); jarvis.release() }
-    fun testPcmFile(path: String): String = jarvis.testPcmFile(path)
+    private val detector = MalakWakeWord(context, onWake, onUnavailable)
+    val active get() = detector.active
+    val diagnostic get() = detector.diagnostic
+    fun start() = detector.start()
+    fun stop() = detector.stop()
+    fun release() = detector.release()
+    fun testPcmFile(path: String): String = "Offline template detector: use the enrollment test."
 }
 
 internal object MalakPhrase {
     fun matches(text: String): Boolean {
         val normalized = text.replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
             .replace(Regex("[أإآٱ]"), "ا").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-        return normalized == "يا ملك" || normalized == "يا ابو ملك"
+        return normalized == "يا سنا" || normalized == "يا ملك" || normalized == "يا ابو ملك"
     }
 }
 

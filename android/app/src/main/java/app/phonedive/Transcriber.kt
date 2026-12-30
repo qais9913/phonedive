@@ -577,6 +577,7 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs, 
                 if (n <= 0) return got
                 got += n
             }
+            if (isolation.shouldMuteForMedia()) java.util.Arrays.fill(buf, 0, got, 0.toShort())
             return got
         }
         @Synchronized override fun close() {

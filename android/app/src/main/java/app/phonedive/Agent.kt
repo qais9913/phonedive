@@ -338,6 +338,12 @@ class Agent(private val svc: AgentService) {
             if (handleQuickCommand(qc)) return
         }
 
+        FocusActions.execute(svc, trimmed)?.let { result ->
+            svc.voice.say(result)
+            enterFollowUpIfSmart()
+            return
+        }
+
         // Explicit private notes are intercepted locally before forwarding typed requests.
         JournalActions.execute(svc, trimmed)?.let { result ->
             svc.voice.say(result)

@@ -260,9 +260,21 @@ class AgentService : AccessibilityService(), Voice.Listener {
         return super.onKeyEvent(event)
     }
 
+    private var lastFocusBlockAt = 0L
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg == packageName) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isDeviceInteractiveAndUnlocked() &&
+            FocusBlock(this).isBlocked(pkg) && rootInActiveWindow?.packageName?.toString() == pkg &&
+            SystemClock.uptimeMillis() - lastFocusBlockAt > 800L) {
+            lastFocusBlockAt = SystemClock.uptimeMillis()
+            // Stop remote work before displaying the local block page.
+            if (sessionActive) resetToKeyword("owner focus block")
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            runCatching { startActivity(Intent(this, FocusBlockActivity::class.java)
+                .putExtra("blocked_pkg", pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
+            return
+        }
         lastEventAt = SystemClock.uptimeMillis()
         when (event.eventType) {
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> agent.userTouched()

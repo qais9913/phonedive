@@ -485,11 +485,12 @@ class MainActivity : Activity() {
         voiceCard.addView(mutedText(getString(R.string.voice_isolation_hint)), lp(bottom=8))
         voiceCard.addView(pillButton(getString(R.string.persistent_wake_refresh), accentBlue) { refresh() }, lp(bottom = 8))
         voiceCard.addView(divider(), lp(top = 4, bottom = 6))
-        voiceCard.addView(switchRow(getString(R.string.switch_arabic_wake), prefs.arabicWakeWord) {
-            prefs.arabicWakeWord = it
-            AgentService.instance?.applySettings()
+        voiceCard.addView(switchRow(getString(R.string.media_guard_title), prefs.mediaGuard) {
+            prefs.mediaGuard = it
+            AgentService.instance?.resetToKeyword("media protection changed")
             refresh()
         })
+        voiceCard.addView(mutedText(getString(R.string.media_guard_hint)), lp(bottom = 8))
         voiceCard.addView(mutedText(getString(R.string.hint_arabic_wake)), lp(bottom = 8))
         voiceCard.addView(pillButton(getString(R.string.wake_train_title), accentBlue) {
             val wasPersistent = prefs.persistentWake
@@ -644,6 +645,9 @@ class MainActivity : Activity() {
         settingsPage.addView(sectionLabel(getString(R.string.journal_title)), lp(top=10,bottom=6))
         settingsPage.addView(pillButton(getString(R.string.journal_open), accentBlue) { showPrivateJournal() }, lp(bottom=8))
         settingsPage.addView(mutedText(getString(R.string.journal_hint)),lp(bottom=12))
+        settingsPage.addView(sectionLabel(getString(R.string.focus_title)), lp(top=10,bottom=6))
+        settingsPage.addView(pillButton(getString(R.string.focus_choose), accentBlue) { showFocusApps() }, lp(bottom=8))
+        settingsPage.addView(mutedText(getString(R.string.focus_hint)), lp(bottom=12))
         settingsPage.addView(setupLink(getString(R.string.update_check, BuildConfig.VERSION_NAME)) { checkForUpdate(asked = true) }, lp(top = 14))
         root.addView(settingsPage)
 
@@ -976,14 +980,14 @@ class MainActivity : Activity() {
             else -> R.string.btn_start_diving
         })
         startButton.background = when {
-            !access -> diveGradientPill(d, 0xFFCAB4E2.toInt(), 0xFF3D2658.toInt())
+            !access -> diveGradientPill(d, 0xFFBCBCBC.toInt(), 0xFF2E2E2E.toInt())
             on -> diveGradientPill(d, DivePalette.CORAL, DivePalette.CORAL_DEEP)
             else -> diveGradientPill(d, DivePalette.SKY_START, DivePalette.SKY_DEEP)
         }
         startButton.applySkyElevation(6f, when {
-            !access -> 0x26F7EDFF
-            on -> 0x48C7356D
-            else -> 0x52B47BFF
+            !access -> 0x26F0F0F0
+            on -> 0x48585858
+            else -> 0x52919191
         })
 
         renderSetupBanner(access, mic)
@@ -1103,7 +1107,7 @@ class MainActivity : Activity() {
     private fun currentStepView(step: SetupStep) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(15f), dp(14f), dp(15f), dp(14f))
-        background = diveFieldDrawable(d, 18f, 0x45B47BFF)
+        background = diveFieldDrawable(d, 18f, 0x45919191)
         addView(TextView(this@MainActivity).apply {
             text = getString(step.titleRes); textSize = 16f; setTextColor(textPrimary); setTypeface(typeface, Typeface.BOLD)
         }, lp(bottom = 4))
@@ -1477,7 +1481,7 @@ class MainActivity : Activity() {
         minimumHeight = dp(if (primary) 46f else 42f)
         setPaddingRelative(dp(if (primary) 16f else 13f), 0, dp(if (menu) 9f else 15f), 0)
         background = diveCardDrawable(d, 999f, strokeSubtle, if (primary) bgField else bgCard)
-        applySkyElevation(if (primary) 5f else 2f, 0x26F7EDFF)
+        applySkyElevation(if (primary) 5f else 2f, 0x26F0F0F0)
         val iconSize = dp(if (primary) 20f else 17f)
         addView(iconView(icon, if (primary) accentBlueDeep else textMuted), LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = dp(8f) })
         contentDescription = label
@@ -1575,8 +1579,8 @@ class MainActivity : Activity() {
         val cardBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-            background = diveCardDrawable(d, 22f, 0x66C7356D, 0xEEFFFFFF.toInt())
-            applySkyElevation(4f, 0x33C7356D)
+            background = diveCardDrawable(d, 22f, 0x66585858, 0xEEFFFFFF.toInt())
+            applySkyElevation(4f, 0x33585858)
         }
         val titleRes = when (fault.code) {
             60 -> R.string.fault_pd60_title
@@ -1672,9 +1676,9 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
                 background = rounded(
-                    if (active) 0x1DB47BFF else Color.TRANSPARENT,
+                    if (active) 0x1D919191 else Color.TRANSPARENT,
                     14f,
-                    if (active) 0x66B47BFF else 0
+                    if (active) 0x66919191 else 0
                 )
                 setOnClickListener {
                     prefs.provider = id
@@ -1688,7 +1692,7 @@ class MainActivity : Activity() {
             val dot = View(this).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (active) accentBlue else 0x33F7EDFF)
+                    setColor(if (active) accentBlue else 0x33F0F0F0)
                 }
             }
             row.addView(dot, LinearLayout.LayoutParams(dp(9f), dp(9f)).apply { marginEnd = dp(10f) })
@@ -1811,7 +1815,7 @@ class MainActivity : Activity() {
             "chatgpt" -> {
                 val btn = pillButton(
                     getString(if (prefs.chatGptSignedIn) R.string.btn_sign_out else R.string.btn_signin_chatgpt),
-                    if (prefs.chatGptSignedIn) 0xFF334155.toInt() else 0xFF10A37F.toInt()
+                    if (prefs.chatGptSignedIn) 0xFF3F3F3F.toInt() else 0xFF818181.toInt()
                 ) {
                     if (prefs.chatGptSignedIn) {
                         scope.launch { chatGptAuth.signOut(); refresh() }
@@ -2054,6 +2058,19 @@ class MainActivity : Activity() {
         optionalPermList.addView(accessRow(getString(R.string.perm_notifications), notif) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
+    }
+
+    private fun showFocusApps() {
+        AgentService.instance?.resetToKeyword("focus settings opened")
+        val store = FocusBlock(this)
+        val apps = store.apps()
+        val selected = store.selected().toMutableSet()
+        AlertDialog.Builder(this, dialogTheme).setTitle(R.string.focus_title)
+            .setMultiChoiceItems(apps.map { it.label }.toTypedArray(),
+                BooleanArray(apps.size) { apps[it].pkg in selected }) { _, i, on ->
+                if (on) selected.add(apps[i].pkg) else selected.remove(apps[i].pkg)
+            }.setPositiveButton(R.string.focus_save) { _, _ -> store.set(selected) }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun showPrivateJournal() {
@@ -2386,7 +2403,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = rounded(
-                if (active) 0x1DB47BFF else bgField,
+                if (active) 0x1D919191 else bgField,
                 12f,
                 if (active) accentBlue else strokeSubtle
             )
@@ -2608,7 +2625,7 @@ class MainActivity : Activity() {
     private fun segmentedContainer() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(dp(3f), dp(3f), dp(3f), dp(3f))
-        background = rounded(0x10F7EDFF, 14f, strokeSubtle)
+        background = rounded(0x10F0F0F0, 14f, strokeSubtle)
     }
 
     private fun segmentBtn(label: String, active: Boolean, onClick: () -> Unit) = TextView(this).apply {
@@ -2675,7 +2692,7 @@ class MainActivity : Activity() {
     private fun pillButton(label: String, color: Int, large: Boolean = false, onClick: () -> Unit) = Button(this).apply {
         text = label; isAllCaps = false; textSize = if (large) 16.5f else 15f; setTextColor(Color.WHITE)
         setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
-        if (color == accentGreen) setTextColor(0xFF15281F.toInt())
+        if (color == accentGreen) setTextColor(0xFF232323.toInt())
         minHeight = dp(if (large) 58f else 50f)
         background = when (color) {
             accentBlue -> diveGradientPill(d, DivePalette.SKY_START, DivePalette.SKY_DEEP)
@@ -2683,7 +2700,7 @@ class MainActivity : Activity() {
             accentGreen -> diveGradientPill(d, DivePalette.SEA_LIGHT, DivePalette.SEA)
             else -> rounded(color, 999f)
         }
-        applySkyElevation(if (large) 5f else 3f, if (color == accentRed) 0x45C7356D else 0x45B47BFF)
+        applySkyElevation(if (large) 5f else 3f, if (color == accentRed) 0x45585858 else 0x45919191)
         setPadding(dp(20f), dp(if (large) 15f else 12f), dp(20f), dp(if (large) 15f else 12f))
         setOnClickListener { onClick() }
     }

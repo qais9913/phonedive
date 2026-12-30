@@ -55,7 +55,8 @@ class Prefs(context: Context) {
     /** Gemini Live: true = no speech after a phone action (speak only for a question). */
     var quietAfterActions: Boolean get() = bool("quiet_after_actions", true); set(v) = put("quiet_after_actions", v)
     /** Microphone for Live mode: "mic" (default — clean full-gain wideband mic, muted while model speaks) | "comm" (VoIP AEC). */
-    var isolateVoice: Boolean get() = bool("isolate_voice", true); set(v) = put("isolate_voice", v)
+    var isolateVoice: Boolean get() = bool("sana_isolate_voice", false); set(v) = put("sana_isolate_voice", v)
+    var mediaGuard: Boolean get() = bool("sana_media_guard", true); set(v) = put("sana_media_guard", v)
     var liveMicSource: String get() = str("live_mic_source", "mic"); set(v) = put("live_mic_source", v)
     var chatGptModel: String get() = str("chatgpt_model", ChatGptAuth.DEFAULT_MODEL); set(v) = put("chatgpt_model", v)
     /** The model list from the last sign-in or refresh, as JSON (see ChatGptModelInfo). */
@@ -105,7 +106,7 @@ class Prefs(context: Context) {
         get() = sp.getString("mic_mode", null) ?: "wake"
         set(v) = put("mic_mode", v)
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
-    var arabicWakeWord: Boolean get() = bool("arabic_wake_word", true); set(v) = put("arabic_wake_word", v)
+    var arabicWakeWord: Boolean get() = true; set(v) { put("arabic_wake_word", true) }
     var lockedWakeStandby: Boolean get() = bool("locked_wake_standby", false); set(v) = put("locked_wake_standby", v)
     /** Explicit opt-in. Stop, permission loss, or leaving wake mode disables recovery. */
     var buttonOnlyAssistant: Boolean get() = bool("button_only_assistant", false); set(v) = put("button_only_assistant", v)

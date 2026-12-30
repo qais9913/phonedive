@@ -23,7 +23,7 @@ internal object WakeTrainingDialog {
         val main=Handler(Looper.getMainLooper());val capture=WakeAudioCapture(activity);val samples=mutableListOf<Array<FloatArray>>()
         val d=activity.resources.displayMetrics.density; fun px(v:Int)=(v*d).toInt()
         val content=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL;setPadding(px(22),px(10),px(22),px(8))}
-        val input=EditText(activity).apply{setSingleLine();setText(existing?.phrase ?: "يا ملك");hint=activity.getString(R.string.wake_train_phrase);setTextColor(DivePalette.INK);setHintTextColor(DivePalette.MUTED);background=diveFieldDrawable(d);setPadding(px(14),px(12),px(14),px(12))}
+        val input=EditText(activity).apply{setSingleLine();setText(existing?.phrase?.takeUnless { Words.norm(it) in setOf("يا ملك", "يا ابو ملك") } ?: "يا سنا");hint=activity.getString(R.string.wake_train_phrase);setTextColor(DivePalette.INK);setHintTextColor(DivePalette.MUTED);background=diveFieldDrawable(d);setPadding(px(14),px(12),px(14),px(12))}
         val note=TextView(activity).apply{text=activity.getString(R.string.wake_train_intro);textSize=14f;setTextColor(DivePalette.DETAIL);setPadding(0,px(12),0,px(10))}
         val status=TextView(activity).apply{text=activity.getString(R.string.wake_train_count,0);textSize=15f;setTextColor(DivePalette.INK)}
         val record=Button(activity).apply{text=activity.getString(R.string.wake_train_record);isAllCaps=false;setTextColor(Color.WHITE);background=diveGradientPill(d,DivePalette.SKY_START,DivePalette.SKY_DEEP)}

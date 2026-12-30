@@ -14,7 +14,9 @@ internal object WakeProfileStore {
         if(arr.length()!=3) return null
         val templates=(0 until arr.length()).map { i -> val sample=arr.getJSONArray(i); require(sample.length() in 8..150); Array(sample.length()){j->val frame=sample.getJSONArray(j); require(frame.length()==WakeAcoustics.DIM); FloatArray(frame.length()){k->frame.getDouble(k).toFloat().also{require(it.isFinite())}}} }
         val threshold=obj.getDouble("threshold"); require(threshold in 0.22..0.48)
-        WakeProfile(obj.getString("phrase"),templates,threshold)
+        val phrase=obj.getString("phrase")
+        if (Words.norm(phrase) in setOf("يا ملك", "يا ابو ملك", "hey jarvis")) return null
+        WakeProfile(phrase,templates,threshold)
     }.getOrNull()
     fun save(context:Context,profile:WakeProfile):Boolean {
         val data=JSONObject().put("phrase",profile.phrase).put("threshold",profile.threshold).put("samples",JSONArray().apply{

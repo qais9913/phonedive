@@ -259,6 +259,11 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         } else {
             engine = ENGINE_ANDROID
             stt.stop()
+            if (prefs.mediaGuard && MicIsolation.audibleMedia(context)) {
+                stop()
+                listener.onVoiceProblem(Strings.of(context, prefs).getString(R.string.media_guard_paused))
+                return
+            }
             if (recognizer == null) create()
             runCatching { recognizer!!.startListening(intent()) }.onFailure { restart(350, recreate = true) }
         }
@@ -408,6 +413,11 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         }
         override fun onRmsChanged(rmsdB: Float) {
             if (engine != ENGINE_ANDROID) return
+            if (prefs.mediaGuard && MicIsolation.audibleMedia(context)) {
+                stop()
+                listener.onVoiceProblem(Strings.of(context, prefs).getString(R.string.media_guard_paused))
+                return
+            }
             if (rmsdB > peakRms) peakRms = rmsdB
             listener.onLevel(rmsdB)
         }
@@ -420,6 +430,7 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         }
         override fun onResults(results: Bundle?) {
             if (engine != ENGINE_ANDROID) return
+            if (prefs.mediaGuard && MicIsolation.audibleMedia(context)) { stop(); return }
             deliver(best(results))
         }
         override fun onError(error: Int) {

@@ -36,36 +36,36 @@ import kotlin.math.sin
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFFF7EDFF.toInt()
-    const val DETAIL = 0xFFCAB4E2.toInt()
-    const val MUTED = 0xFFA991C8.toInt()
-    const val HAIRLINE = 0x33D3ABE9
+    const val INK = 0xFFF0F0F0.toInt()
+    const val DETAIL = 0xFFBCBCBC.toInt()
+    const val MUTED = 0xFF9A9A9A.toInt()
+    const val HAIRLINE = 0x33B8B8B8
 
     // Sky canvas
-    const val SKY_TOP = 0xFF260A42.toInt()
-    const val SKY_CALM_TOP = 0xFF1D0B32.toInt()
-    const val SKY_SHEET = 0xFF170821.toInt()
-    const val CARD_FILL = 0xFF28143C.toInt()
-    const val FIELD_FILL = 0xFF351C4B.toInt()
+    const val SKY_TOP = 0xFF141414.toInt()
+    const val SKY_CALM_TOP = 0xFF121212.toInt()
+    const val SKY_SHEET = 0xFF0D0D0D.toInt()
+    const val CARD_FILL = 0xFF1B1B1B.toInt()
+    const val FIELD_FILL = 0xFF252525.toInt()
 
     // App icon brand accents
-    const val SKY_BLUE = 0xFFB47BFF.toInt()
-    const val SKY_START = 0xFF772AC6.toInt()
-    const val SKY_DEEP = 0xFFB233BC.toInt()
-    const val SKY_CYAN = 0xFFCF9EFF.toInt()
-    const val SUN_GOLD = 0xFFF6BC72.toInt()
-    const val SUN_GLOW = 0xFFE9ACF5.toInt()
-    const val CORAL = 0xFFE25B81.toInt()
-    const val CORAL_DEEP = 0xFFC7356D.toInt()
-    const val SEA = 0xFF6CDFBA.toInt()
-    const val SEA_LIGHT = 0xFF94E8D0.toInt()
+    const val SKY_BLUE = 0xFF919191.toInt()
+    const val SKY_START = 0xFF464646.toInt()
+    const val SKY_DEEP = 0xFF585858.toInt()
+    const val SKY_CYAN = 0xFFAFAFAF.toInt()
+    const val SUN_GOLD = 0xFFC3C3C3.toInt()
+    const val SUN_GLOW = 0xFFBEBEBE.toInt()
+    const val CORAL = 0xFF7A7A7A.toInt()
+    const val CORAL_DEEP = 0xFF585858.toInt()
+    const val SEA = 0xFFC4C4C4.toInt()
+    const val SEA_LIGHT = 0xFFD4D4D4.toInt()
 
     enum class Hue(val start: Int, val end: Int) {
-        SKY(0xFF7542A8.toInt(), 0xFF49246D.toInt()),
-        SUN(0xFF75428F.toInt(), 0xFF522B70.toInt()),
-        CORAL(0xFF713458.toInt(), 0xFF51203F.toInt()),
-        CLOUD(0xFF7952B5.toInt(), 0xFF4C347D.toInt()),
-        TEAL(0xFF276858.toInt(), 0xFF173D37.toInt()),
+        SKY(0xFF545454.toInt(), 0xFF313131.toInt()),
+        SUN(0xFF525252.toInt(), 0xFF383838.toInt()),
+        CORAL(0xFF444444.toInt(), 0xFF2D2D2D.toInt()),
+        CLOUD(0xFF616161.toInt(), 0xFF3E3E3E.toInt()),
+        TEAL(0xFF595959.toInt(), 0xFF343434.toInt()),
     }
 }
 
@@ -94,11 +94,11 @@ fun applyLightEdgeToEdge(activity: Activity) {
 }
 
 /** Applies airy blue-navy tinted shadow styling on API 28+ so frosted cards float cleanly on the sky. */
-fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x33F7EDFF) {
+fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x33F0F0F0) {
     val d = resources.displayMetrics.density
     elevation = elevationDp * d
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        outlineAmbientShadowColor = 0x16F7EDFF
+        outlineAmbientShadowColor = 0x16F0F0F0
         outlineSpotShadowColor = spotTint
     }
 }
@@ -127,7 +127,7 @@ fun diveQuietPill(d: Float, radiusDp: Float = 999f): GradientDrawable =
     GradientDrawable().apply {
         setColor(DivePalette.FIELD_FILL)
         cornerRadius = radiusDp * d
-        setStroke((1f * d).toInt().coerceAtLeast(1), 0x1DF7EDFF)
+        setStroke((1f * d).toInt().coerceAtLeast(1), 0x1DF0F0F0)
     }
 
 fun diveBadgeDrawable(d: Float, hue: DivePalette.Hue, radiusDp: Float = 11f): GradientDrawable =
@@ -159,7 +159,7 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
         val topColor = if (calm) DivePalette.SKY_CALM_TOP else DivePalette.SKY_TOP
         baseShader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(topColor, 0xFF1D0B32.toInt(), DivePalette.SKY_SHEET),
+            intArrayOf(topColor, 0xFF121212.toInt(), DivePalette.SKY_SHEET),
             floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -169,22 +169,22 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
 
         bloomAzure = RadialGradient(
             w * 0.02f, h * (if (calm) 0.02f else 0.14f), r * 0.90f,
-            intArrayOf(alphaColor(0x4DBBFF, 0.46f), 0x009C41F9),
+            intArrayOf(alphaColor(0x4DBBFF, 0.46f), 0x00626262),
             null, Shader.TileMode.CLAMP,
         )
         bloomSun = RadialGradient(
             w * 0.58f, h * (if (calm) -0.02f else 0.04f), r * 0.68f,
-            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.68f), 0x00E9ACF5),
+            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.68f), 0x00BEBEBE),
             null, Shader.TileMode.CLAMP,
         )
         bloomCyan = RadialGradient(
             w * 0.08f, h * (if (calm) 0.32f else 0.46f), r * 0.76f,
-            intArrayOf(alphaColor(0x73DBFF, 0.40f), 0x007841D2),
+            intArrayOf(alphaColor(0x73DBFF, 0.40f), 0x00575757),
             null, Shader.TileMode.CLAMP,
         )
         bloomCoral = RadialGradient(
             w * 0.96f, h * (if (calm) 0.24f else 0.38f), r * 0.66f,
-            intArrayOf(alphaColor(0xFFCFC0, 0.42f), 0x00DB36D7),
+            intArrayOf(alphaColor(0xFFCFC0, 0.42f), 0x00656565),
             null, Shader.TileMode.CLAMP,
         )
         lastW = bounds.width()
@@ -247,7 +247,7 @@ internal object DiveGliderPainter {
 
         // Soft drop shadow under the origami glider
         paint.shader = null
-        paint.color = if (outlined) 0x1EF7EDFF else 0x36F7EDFF
+        paint.color = if (outlined) 0x1EF0F0F0 else 0x36F0F0F0
         path.reset()
         path.moveTo(x(0.10f), y(0.47f))
         path.lineTo(x(0.92f), y(0.76f))
@@ -260,7 +260,7 @@ internal object DiveGliderPainter {
         // Vibrant warm amber-to-coral under-wing keel (prominently visible like AppIcon-1024.png)
         paint.shader = LinearGradient(
             x(0.26f), y(0.56f), x(0.90f), y(0.80f),
-            0xFFFFAD33.toInt(), 0xFFF25A3B.toInt(), Shader.TileMode.CLAMP,
+            0xFFB6B6B6.toInt(), 0xFF787878.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.26f), y(0.54f))
@@ -273,7 +273,7 @@ internal object DiveGliderPainter {
         // Upper folded bright origami wing
         paint.shader = LinearGradient(
             x(0.48f), y(0.14f), x(0.93f), y(0.71f),
-            Color.WHITE, 0xFFECF6FF.toInt(), Shader.TileMode.CLAMP,
+            Color.WHITE, 0xFFF5F5F5.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.48f), y(0.14f))
@@ -285,7 +285,7 @@ internal object DiveGliderPainter {
         // Center origami fold shadow
         paint.shader = LinearGradient(
             x(0.40f), y(0.46f), x(0.93f), y(0.71f),
-            0xFFB6D9F8.toInt(), 0xFF8CBCEB.toInt(), Shader.TileMode.CLAMP,
+            0xFFD4D4D4.toInt(), 0xFFB5B5B5.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.40f), y(0.46f))
@@ -297,7 +297,7 @@ internal object DiveGliderPainter {
         // Front pure crisp white folded wing
         paint.shader = LinearGradient(
             x(0.07f), y(0.41f), x(0.93f), y(0.71f),
-            Color.WHITE, 0xFFF3F9FF.toInt(), Shader.TileMode.CLAMP,
+            Color.WHITE, 0xFFF8F8F8.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.07f), y(0.41f))
@@ -309,7 +309,7 @@ internal object DiveGliderPainter {
         paint.shader = null
 
         if (outlined) {
-            edgePaint.color = 0x52F7EDFF
+            edgePaint.color = 0x52F0F0F0
             edgePaint.strokeWidth = (size * 0.036f).coerceAtLeast(1.3f)
             path.reset()
             path.moveTo(x(0.07f), y(0.41f))
@@ -443,21 +443,31 @@ class DiveCloudView(context: Context) : View(context) {
         canvas.translate(0f, wave * 2f * resources.displayMetrics.density)
         canvas.scale(scale, scale, cx, cy)
         val r = side / 2f
-        glowPaint.shader = RadialGradient(cx, cy, r*1.24f, intArrayOf(0x44D75DFF, 0x008539ED), null, Shader.TileMode.CLAMP)
+        glowPaint.shader = RadialGradient(cx, cy, r*1.24f, intArrayOf(0x44838383, 0x00565656), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, cy, r*1.24f, glowPaint)
         glowPaint.shader = null
         val rect = RectF(cx-r, cy-r, cx+r, cy+r)
         val clip = Path().apply { addRoundRect(rect, side*.29f, side*.29f, Path.Direction.CW) }
         val clipped = canvas.save(); canvas.clipPath(clip)
         canvas.drawBitmap(mark, null, rect, markPaint); canvas.restoreToCount(clipped)
-        strokePaint.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, intArrayOf(0xB9E9B6FF.toInt(), 0x66A966ED, 0xA8F42FCB.toInt()), null, Shader.TileMode.CLAMP)
+        strokePaint.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, intArrayOf(0xB9C6C6C6.toInt(), 0x667E7E7E, 0xA8646464.toInt()), null, Shader.TileMode.CLAMP)
         strokePaint.strokeWidth = (side*.008f).coerceAtLeast(1f)
         canvas.drawRoundRect(rect, side*.29f, side*.29f, strokePaint)
         strokePaint.shader = null
         if (live || alert) {
-            symbolPaint.color = if (alert) 0xFFFF829A.toInt() else 0xFFE9BDFF.toInt()
+            symbolPaint.color = if (alert) 0xFF9E9E9E.toInt() else 0xFFCBCBCB.toInt()
             symbolPaint.style = Paint.Style.FILL
             canvas.drawCircle(cx+r*.78f, cy+r*.78f, side*.035f, symbolPaint)
+        }
+        if (live) {
+            // Listening pulse: six bars animate with the character instead of a static crown.
+            symbolPaint.color = Color.WHITE
+            for (i in 0..5) {
+                val h = side * (.032f + .030f * (1f + sin((phase + i*.65f).toDouble()).toFloat()))
+                val x = cx + (i-2.5f)*side*.039f
+                val y = cy + r*.94f
+                canvas.drawRoundRect(RectF(x-side*.009f,y-h/2,x+side*.009f,y+h/2),side*.01f,side*.01f,symbolPaint)
+            }
         }
         canvas.restoreToCount(save)
     }

@@ -7,8 +7,8 @@ internal data class DirectTextIntent(val recipient: String, val message: String,
 internal object DirectWhatsApp {
     private val packages = setOf("com.whatsapp", "com.whatsapp.w4b")
     private fun clean(s: String) = Normalizer.normalize(s.trim(), Normalizer.Form.NFC)
-    private val pattern = Regex("^(?:يا ملك[،,:]?\\s+)?(?:ابعث|ابعت|ارسل|أرسل|send)(?:لي)?\\s*(?:لي\\s+)?(?:رسالة\\s+|message\\s+)?(?:الى|إلى|لـ?|to\\s+)\\s*(.+?)\\s*(?:[:：]|(?:اكتب (?:له|لها)|قول (?:له|لها)|احكيله|احكيلها|نص الرسالة|message:)\\s+)\\s*(.+)$", RegexOption.IGNORE_CASE)
-    private val replyPattern = Regex("^(?:يا ملك[،,:]?\\s+)?رد\\s+على\\s+(.+?)\\s+في\\s+(?:جروب|مجموعة|قروب)\\s+(.+?)\\s*(?:[:：]|اكتب(?:\\s+له)?\\s+)\\s*(.+)$")
+    private val pattern = Regex("^(?:يا (?:ملك|سنا)[،,:]?\\s+)?(?:ابعث|ابعت|ارسل|أرسل|send)(?:لي)?\\s*(?:لي\\s+)?(?:رسالة\\s+|message\\s+)?(?:الى|إلى|لـ?|to\\s+)\\s*(.+?)\\s*(?:[:：]|(?:اكتب (?:له|لها)|قول (?:له|لها)|احكيله|احكيلها|نص الرسالة|message:)\\s+)\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val replyPattern = Regex("^(?:يا (?:ملك|سنا)[،,:]?\\s+)?رد\\s+على\\s+(.+?)\\s+في\\s+(?:جروب|مجموعة|قروب)\\s+(.+?)\\s*(?:[:：]|اكتب(?:\\s+له)?\\s+)\\s*(.+)$")
     fun parse(request: String): DirectTextIntent? {
         val q = request.trim()
         replyPattern.matchEntire(q)?.let { m ->
