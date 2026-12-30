@@ -109,6 +109,8 @@ class MainActivity : Activity() {
     private lateinit var advancedToggle: TextView
     private var showingSettings = false
     private var pendingStartAfterMicGrant = false
+    private lateinit var persistentWakeButton: Button
+    private lateinit var persistentWakeStatus: TextView
     private var micBlocked = false
 
     private val d get() = resources.displayMetrics.density
@@ -431,6 +433,25 @@ class MainActivity : Activity() {
         voiceCard.addView(ttsExtra, lp(bottom = 8))
 
         voiceCard.addView(divider(), lp(top = 4, bottom = 6))
+        voiceCard.addView(rowLabel(getString(R.string.persistent_wake_title)), lp(bottom = 6))
+        voiceCard.addView(mutedText(getString(R.string.persistent_wake_hint)), lp(bottom = 8))
+        persistentWakeButton = pillButton(getString(R.string.persistent_wake_enable), accentBlue) {
+            if (prefs.persistentWake) {
+                prefs.persistentWake = false
+                prefs.lockedWakeStandby = false
+                AgentService.instance?.endSession("persistent wake disabled")
+                refresh()
+            } else AlertDialog.Builder(this, dialogTheme)
+                .setTitle(R.string.persistent_wake_title)
+                .setMessage(R.string.persistent_wake_hint)
+                .setPositiveButton(R.string.btn_allow) { _, _ -> preparePersistentWake() }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+        voiceCard.addView(persistentWakeButton, lp(bottom = 6))
+        persistentWakeStatus = mutedText("")
+        voiceCard.addView(persistentWakeStatus, lp(bottom = 12))
+        voiceCard.addView(pillButton(getString(R.string.persistent_wake_refresh), accentBlue) { refresh() }, lp(bottom = 8))
+        voiceCard.addView(divider(), lp(top = 4, bottom = 6))
         voiceCard.addView(switchRow(getString(R.string.switch_arabic_wake), prefs.arabicWakeWord) {
             prefs.arabicWakeWord = it
             AgentService.instance?.applySettings()
@@ -450,7 +471,11 @@ class MainActivity : Activity() {
         voiceCard.addView(mutedText(getString(R.string.auto_screen_on_wake_hint)), lp(bottom = 8))
         voiceCard.addView(switchRow(getString(R.string.switch_locked_wake), prefs.lockedWakeStandby) {
             prefs.lockedWakeStandby = it
-            AgentService.instance?.applySettings()
+            if (!it && prefs.persistentWake) {
+                prefs.persistentWake = false
+                AgentService.instance?.endSession("persistent wake disabled")
+            } else AgentService.instance?.applySettings()
+            refresh()
         })
         voiceCard.addView(mutedText(getString(R.string.hint_locked_wake)), lp(bottom = 8))
         voiceCard.addView(switchRow(getString(R.string.switch_volume_ptt), prefs.volumePtt) { prefs.volumePtt = it })
@@ -643,6 +668,61 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun preparePersistentWake() {
+        if (AgentService.instance == null) {
+            Toast.makeText(this, R.string.perm_accessibility, Toast.LENGTH_LONG).show()
+            openAccessibilitySettings()
+            return
+        }
+        if (!prefs.hasActiveCredentials) {
+            Toast.makeText(this, R.string.persistent_wake_provider, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (prefs.provider == "skydive" && !prefs.screenshotConsent) {
+            Toast.makeText(this, R.string.allow_screens_hint, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (prefs.arabicWakeWord && WakeProfileStore.load(this) == null) {
+            WakeTrainingDialog.show(this) { refresh() }
+            return
+        }
+        if (!PersistentWakeSupport.permissions(this)) {
+            val required = mutableListOf<String>()
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                required.add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                required.add(Manifest.permission.POST_NOTIFICATIONS)
+            if (required.isNotEmpty()) requestPermissions(required.toTypedArray(), REQ_PERSISTENT_PERMISSIONS)
+            return
+        }
+        if (!PersistentWakeSupport.isSelected(this)) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+                startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), REQ_PERSISTENT_ASSISTANT)
+            } else {
+                Toast.makeText(this, R.string.persistent_wake_role_needed, Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        enablePersistentWake()
+    }
+
+    private fun enablePersistentWake() {
+        val svc = AgentService.instance ?: return
+        val roleHeld = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+        if (!roleHeld || !PersistentWakeSupport.permissions(this) || !prefs.hasActiveCredentials ||
+            (prefs.arabicWakeWord && WakeProfileStore.load(this) == null)) return
+        if (prefs.provider == "skydive" && !prefs.screenshotConsent) return
+        if (svc.sessionActive) svc.endSession("settings changed")
+        prefs.micMode = "wake"
+        prefs.lockedWakeStandby = true
+        prefs.persistentWakeArmedAt = System.currentTimeMillis()
+        prefs.persistentWake = true
+        prefs.wakeStopReason = ""
+        svc.restorePersistentWake()
+        refresh()
+    }
+
     private fun handleStartOrStopTap() {
         val svc = AgentService.instance ?: run {
             openAccessibilitySettings()
@@ -694,7 +774,7 @@ class MainActivity : Activity() {
         }
 
     private fun launchSessionWithOptionalProjection(svc: AgentService, wantVoice: Boolean) {
-        val consentedWakeSnapshots = prefs.micMode == "wake" && prefs.autoScreenOnWake && prefs.screenshotConsent
+        val consentedWakeSnapshots = prefs.micMode == "wake" && prefs.screenshotConsent && (prefs.persistentWake || prefs.autoScreenOnWake)
         val wantProjection = !consentedWakeSnapshots && ((prefs.provider == "skydive" && prefs.skydiveSignedIn) || prefs.fastScreenCapture) &&
             !svc.projectionStream.isActive && svc.pendingProjectionIntent == null
         if (wantProjection) {
@@ -719,6 +799,11 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PERSISTENT_ASSISTANT) {
+            if (resultCode == RESULT_OK) enablePersistentWake()
+            else refresh()
+            return
+        }
         if (requestCode == REQ_MEDIA_PROJECTION) {
             val request = shareRequest.finish(prefs.provider, resultCode == RESULT_OK, data != null)
             val svc = AgentService.instance
@@ -736,6 +821,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PERSISTENT_PERMISSIONS) {
+            if (PersistentWakeSupport.permissions(this)) preparePersistentWake() else refresh()
+            return
+        }
         if (requestCode == REQ_MIC_AND_START && pendingStartAfterMicGrant) {
             pendingStartAfterMicGrant = false
             val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -788,6 +877,7 @@ class MainActivity : Activity() {
         AgentService.onStateChanged = { runOnUiThread { refresh() } }
         memory.load()
         continueRestriction()
+        AgentService.instance?.restorePersistentWake()
         refresh()
         checkForUpdate()
     }
@@ -807,6 +897,15 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        if (::persistentWakeButton.isInitialized && ::persistentWakeStatus.isInitialized) {
+            persistentWakeButton.text = getString(if (prefs.persistentWake) R.string.persistent_wake_disable else R.string.persistent_wake_enable)
+            val svc = AgentService.instance
+            fun status(value: Boolean) = getString(if (value) R.string.status_on else R.string.persistent_wake_off)
+            persistentWakeStatus.text = getString(R.string.persistent_wake_status,
+                status(PersistentWakeSupport.isSelected(this)), status(svc != null),
+                status(VoiceService.microphoneFgsReady), status(svc?.wake?.active == true),
+                status(prefs.persistentWake), prefs.wakeStopReason.ifBlank { "—" }, svc?.wake?.diagnostic ?: "—")
+        }
         val access = AgentService.instance != null
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val on = AgentService.instance?.sessionActive == true
@@ -1383,6 +1482,7 @@ class MainActivity : Activity() {
             showChoices(anchor, modes.map { (m, icon) ->
                 Choice(getString(m.second), getString(m.third), icon, m.first == prefs.micMode) {
                     prefs.micMode = m.first
+                    if (m.first != "wake") prefs.persistentWake = false
                     AgentService.instance?.applySettings()
                     refresh()
                 }
@@ -1773,6 +1873,7 @@ class MainActivity : Activity() {
         ).forEach { (id, label) ->
             micBar.addView(segmentBtn(label, prefs.micMode == id) {
                 prefs.micMode = id
+                if (id != "wake") prefs.persistentWake = false
                 AgentService.instance?.applySettings()
                 refresh()
             })
@@ -2526,6 +2627,8 @@ class MainActivity : Activity() {
         const val REQ_MIC_AND_START = 101
         const val REQ_SETUP_MIC = 102
         const val REQ_MEDIA_PROJECTION = 103
+        const val REQ_PERSISTENT_ASSISTANT = 104
+        const val REQ_PERSISTENT_PERMISSIONS = 105
         const val STATE_SHOWING_SETTINGS = "showing_settings"
     }
 }

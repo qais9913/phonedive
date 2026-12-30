@@ -466,4 +466,13 @@
     <string name="wake_train_reset">Reset samples</string>
     <string name="auto_screen_on_wake">Automatic screen snapshots after wake</string>
     <string name="auto_screen_on_wake_hint">When explicitly enabled, the selected assistant may receive accessibility screenshots after a wake request while the phone is unlocked. Screen sharing stops at lock. Live video may still require Android consent.</string>
+    <string name="persistent_wake_title">Always-ready system assistant</string>
+    <string name="persistent_wake_hint">Choose Malak as your default digital assistant. With your permission, it listens locally for your trained phrase with an ongoing notification, including when the screen is off. Nothing is sent to the cloud and no phone actions run while locked. This can increase battery use. Stop anytime from the app or notification.</string>
+    <string name="persistent_wake_enable">Enable always-ready assistant</string>
+    <string name="persistent_wake_disable">Turn off always-ready assistant</string>
+    <string name="persistent_wake_refresh">Refresh wake status</string>
+    <string name="persistent_wake_provider">Set up an AI provider first.</string>
+    <string name="persistent_wake_role_needed">Select Malak as the default digital assistant in system settings.</string>
+    <string name="persistent_wake_off">Off</string>
+    <string name="persistent_wake_status">System assistant: %1$s\nPhone control: %2$s\nForeground mic: %3$s\nLocal detector: %4$s\nAlways ready: %5$s\nLast stop: %6$s\nLast phrase distance / threshold: %7$s</string>
 </resources>

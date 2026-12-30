@@ -106,6 +106,10 @@ class Prefs(context: Context) {
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
     var arabicWakeWord: Boolean get() = bool("arabic_wake_word", true); set(v) = put("arabic_wake_word", v)
     var lockedWakeStandby: Boolean get() = bool("locked_wake_standby", false); set(v) = put("locked_wake_standby", v)
+    /** Explicit opt-in. Stop, permission loss, or leaving wake mode disables recovery. */
+    var persistentWake: Boolean get() = bool("persistent_wake", false); set(v) = put("persistent_wake", v)
+    var persistentWakeArmedAt: Long get() = long("persistent_wake_armed_at", 0L); set(v) = put("persistent_wake_armed_at", v)
+    var wakeStopReason: String get() = str("wake_stop_reason", ""); set(v) = put("wake_stop_reason", v)
     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
     var languages: String get() = str("languages", "en-US,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */

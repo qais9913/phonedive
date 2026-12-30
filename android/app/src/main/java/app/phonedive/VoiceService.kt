@@ -26,9 +26,15 @@ class VoiceService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_END) {
+            Prefs(this).persistentWake = false
             AgentService.instance?.endSession("notification")
             stopSelf()
             return START_NOT_STICKY
+        }
+        val prefs = Prefs(this)
+        if (intent == null && (!prefs.persistentWake || !PersistentWakeSupport.isSelected(this) ||
+                !PersistentWakeSupport.permissions(this) || AgentService.instance == null)) {
+            stopSelf(); return START_NOT_STICKY
         }
         val notification = sessionNotification(this, false, false)
         val wantProjection = intent?.getBooleanExtra(EXTRA_WITH_PROJECTION, false) == true
@@ -58,7 +64,9 @@ class VoiceService : Service() {
                     stopSelf()
                 }
             }
-        return START_NOT_STICKY
+        if (microphoneFgsReady) AgentService.instance?.onForegroundMicReady()
+        return if (microphoneFgsReady && prefs.persistentWake && PersistentWakeSupport.isSelected(this))
+            START_STICKY else START_NOT_STICKY
     }
 
     companion object {

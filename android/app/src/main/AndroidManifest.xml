@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
@@ -82,6 +83,12 @@
         </service>
         <service android:name=".PhoneDiveAssistSessionService" android:exported="false"
             android:permission="android.permission.BIND_VOICE_INTERACTION"/>
+
+        <service android:name=".UnusedRecognitionService" android:exported="true"
+            android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
+            <meta-data android:name="android.speech" android:resource="@xml/assistant_recognizer"/>
+        </service>
 
         <!-- Opt-in Phone Brain: Notification Listener -->
         <service android:name=".PhoneDiveNotificationService" android:exported="true"

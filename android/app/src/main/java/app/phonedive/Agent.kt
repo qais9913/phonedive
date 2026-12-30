@@ -120,7 +120,12 @@ class Agent(private val svc: AgentService) {
                 onState = onStateCb,
                 onAgentTranscript = onAgentCb,
                 onError = onErrCb,
-                onSessionEnded = { notice -> main.post { if (svc.sessionOn) svc.endSession("skydive ended", notice) } },
+                onSessionEnded = { notice -> main.post {
+                    if (svc.sessionOn) {
+                        if (prefs.persistentWake && prefs.micMode == "wake") svc.resetToKeyword("skydive ended")
+                        else svc.endSession("skydive ended", notice)
+                    }
+                } },
             ).also { it.start() }
             return true
         }

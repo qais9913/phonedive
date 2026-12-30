@@ -62,6 +62,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
     private var wakeMonitor: kotlinx.coroutines.Job? = null
     private var unlockRecovery: kotlinx.coroutines.Job? = null
     private var wakeInvalid = false
+    private var restoreAttemptAt = 0L
+    private var standbyCpu: android.os.PowerManager.WakeLock? = null
+    private var foregroundRequestedAt = 0L
+    private var restoreInProgress = false
     val sessionActive: Boolean get() = sessionOn || localStandby
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -70,14 +74,15 @@ class AgentService : AccessibilityService(), Voice.Listener {
                     wakeDeadline = 0L
                     unlockRecovery?.cancel()
                     if (sessionOn) {
-                        if (prefs.lockedWakeStandby && prefs.micMode == "wake" && VoiceService.microphoneFgsReady) pauseForLocalStandby()
+                        if ((prefs.lockedWakeStandby || prefs.persistentWake) && prefs.micMode == "wake") pauseForLocalStandby()
                         else endSession("screen locked")
                     }
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     // SCREEN_ON also covers phones with no secure keyguard. USER_PRESENT follows
                     // the actual unlock on secured phones. Never resume tools before unlock.
-                    if (!localStandby) return
+                    releaseStandbyCpu()
+                    if (!localStandby) { restorePersistentWake(); return }
                     unlockRecovery?.cancel()
                     unlockRecovery = scope.launch {
                         repeat(8) {
@@ -181,7 +186,11 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 }.onFailure { L.i(TAG, "return to setup failed: ${it.message}") }
             }
         }
-        if (prefs.resumeUntil > System.currentTimeMillis()) {
+        if (prefs.persistentWake) {
+            // The bound assistant invokes recovery too; a restored accessibility service
+            // must not launch a cloud session until the user actually calls the keyword.
+            scope.launch { delay(300); restorePersistentWake() }
+        } else if (prefs.resumeUntil > System.currentTimeMillis()) {
             prefs.resumeUntil = 0
             L.i(TAG, "auto-resuming session after system Settings pause")
             startSession(listenNow = false)
@@ -334,6 +343,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
             }
             endSession("service destroyed"); agent.shutdown(); voice.release(); wake.release()
         }
+        releaseStandbyCpu()
         scope.cancel()
         super.onDestroy()
     }
@@ -364,6 +374,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (resumedFromStandby) {
             localStandby = false
             wakeDeadline = 0L
+            releaseStandbyCpu()
             wake.stop()
         }
         if (!sessionOn) {
@@ -372,21 +383,13 @@ class AgentService : AccessibilityService(), Voice.Listener {
             lastFault = null
             onStateChanged?.invoke()
             overlay.show()
-            if (!screenOffRegistered) {
-                runCatching {
-                    registerReceiver(screenOffReceiver, IntentFilter().apply {
-                        addAction(Intent.ACTION_SCREEN_OFF)
-                        addAction(Intent.ACTION_SCREEN_ON)
-                        addAction(Intent.ACTION_USER_PRESENT)
-                    }, Context.RECEIVER_NOT_EXPORTED)
-                    screenOffRegistered = true
-                }
-            }
+            registerScreenLifecycle()
             val vsIntent = Intent(this, VoiceService::class.java)
                 .putExtra(VoiceService.EXTRA_WITH_PROJECTION, withProjection)
             if (!resumedFromStandby || withProjection) {
+                foregroundRequestedAt = SystemClock.elapsedRealtime()
                 runCatching { startForegroundService(vsIntent) }
-                    .onFailure { L.w(TAG, "foreground service failed: ${it.message}") }
+                    .onFailure { L.w(TAG, "foreground service failed: ${it.message}"); foregroundRequestedAt = 0L }
             } else {
                 VoiceService.updateSessionNotification(this, false, false)
             }
@@ -413,10 +416,16 @@ class AgentService : AccessibilityService(), Voice.Listener {
                     if (!sessionOn || sessionId != id || projectionStream.isActive) return@launch
                     val started = ready && projectionStream.start(grant, w, h, dpi) {
                         scope.launch {
-                            if (sessionId == id && sessionOn) endSession("screen sharing stopped")
+                            if (sessionId == id && sessionOn) {
+                                if (prefs.persistentWake && prefs.micMode == "wake") resetToKeyword("screen sharing stopped")
+                                else endSession("screen sharing stopped")
+                            }
                         }
                     }
-                    if (!started) endSession("screen sharing failed")
+                    if (!started) {
+                        if (prefs.persistentWake && prefs.micMode == "wake") resetToKeyword("screen sharing failed")
+                        else endSession("screen sharing failed")
+                    }
                 }
             }
         }
@@ -486,9 +495,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     private fun resumeUnlockedStandby(): Boolean {
-        if (!localStandby || !isDeviceInteractiveAndUnlocked()) return false
+        if (!localStandby || !isDeviceInteractiveAndUnlocked() || !VoiceService.microphoneFgsReady) return false
         val askedWhileLocked = wakeDeadline != 0L && SystemClock.elapsedRealtime() <= wakeDeadline
         wakeDeadline = 0L
+        releaseStandbyCpu()
         wake.stop()
         // Re-create the recorder even if the old recorder still claims to be running.
         startSession(listenNow = askedWhileLocked)
@@ -501,10 +511,16 @@ class AgentService : AccessibilityService(), Voice.Listener {
         wakeMonitor = scope.launch {
             while (sessionActive) {
                 delay(2000)
+                if (prefs.persistentWake && (!PersistentWakeSupport.isSelected(this@AgentService) || !PersistentWakeSupport.permissions(this@AgentService))) {
+                    prefs.persistentWake = false
+                    endSession("assistant or microphone permission revoked")
+                    return@launch
+                }
+                if (localStandby && prefs.persistentWake && !isDeviceInteractiveAndUnlocked()) holdStandbyCpu()
                 val decision = WakeRecovery.decide(
                     armed = sessionActive && prefs.micMode == "wake",
                     foregroundMic = VoiceService.microphoneFgsReady, trained = !wakeInvalid,
-                    localStandby = localStandby, lockedStandbyAllowed = prefs.lockedWakeStandby,
+                    localStandby = localStandby, lockedStandbyAllowed = prefs.lockedWakeStandby || prefs.persistentWake,
                     unlocked = isDeviceInteractiveAndUnlocked(), detectorActive = wake.active,
                     idle = !agent.busy && !agent.waiting && !memory.isRecording && !voice.listening &&
                         agent.liveClient?.micStreaming != true,
@@ -530,7 +546,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     private fun onWakeWordDetected() {
         if (!sessionActive || prefs.micMode != "wake" || wakeInvalid) return
         if (localStandby) {
-            if (!prefs.lockedWakeStandby || prefs.micMode != "wake" || !VoiceService.microphoneFgsReady) {
+            if ((!prefs.lockedWakeStandby && !prefs.persistentWake) || prefs.micMode != "wake" || !VoiceService.microphoneFgsReady) {
                 endSession("standby unavailable")
                 return
             }
@@ -588,16 +604,130 @@ class AgentService : AccessibilityService(), Voice.Listener {
         onStateChanged?.invoke()
         VoiceService.updateSessionNotification(this, true, false)
         ensureWakeMonitor()
-        wake.start()
+        if (prefs.persistentWake && !isDeviceInteractiveAndUnlocked()) holdStandbyCpu()
+        if (VoiceService.microphoneFgsReady) wake.start()
         TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
     }
 
     fun onForegroundMicStopped() {
-        if (sessionActive && prefs.micMode == "wake") endSession("foreground microphone stopped")
+        if (sessionActive && prefs.micMode == "wake") {
+            // Drop only the interrupted session, not the user's explicit persistent opt-in.
+            endSession("foreground microphone stopped")
+        }
+    }
+
+    fun onForegroundMicReady() {
+        foregroundRequestedAt = 0L
+        if (!sessionActive) return
+        if (localStandby) {
+            if (!resumeUnlockedStandby()) {
+                VoiceService.updateSessionNotification(this, true, false)
+                if (prefs.persistentWake) holdStandbyCpu()
+                wake.start()
+            }
+        } else if (prefs.micMode == "wake") armWakeIfEnabled()
+    }
+
+    private fun registerScreenLifecycle() {
+        if (screenOffRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(screenOffReceiver, filter)
+            screenOffRegistered = true
+        }
+    }
+
+    private fun holdStandbyCpu() {
+        // Only while the owner opted in, the foreground mic is live, and the phone is locked/off.
+        if (!prefs.persistentWake || !PersistentWakeSupport.isSelected(this@AgentService) || !localStandby ||
+            !VoiceService.microphoneFgsReady || isDeviceInteractiveAndUnlocked()) return
+        if (standbyCpu?.isHeld == true) return
+        runCatching {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            standbyCpu = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:local-wake").apply {
+                setReferenceCounted(false)
+                acquire(30 * 60_000L)
+            }
+        }
+    }
+    private fun releaseStandbyCpu() {
+        runCatching { standbyCpu?.takeIf { it.isHeld }?.release() }
+        standbyCpu = null
+    }
+
+    fun disablePersistentWakeForRoleLoss() {
+        if (!prefs.persistentWake) return
+        prefs.persistentWake = false
+        endSession("assistant role removed")
+    }
+
+    fun restorePersistentWake() {
+        if (!prefs.persistentWake || restoreInProgress || !::wake.isInitialized) return
+        val allowed = PersistentWakeSupport.canRestore(
+            enabled = prefs.persistentWake, selected = PersistentWakeSupport.isSelected(this@AgentService),
+            permissions = PersistentWakeSupport.permissions(this@AgentService), wakeMode = prefs.micMode == "wake",
+            trained = !prefs.arabicWakeWord || WakeProfileStore.load(this) != null,
+            credentials = prefs.hasActiveCredentials && (prefs.provider != "skydive" || prefs.screenshotConsent),
+            accessConnected = instance === this
+        )
+        if (!allowed) return
+        if (sessionActive && VoiceService.microphoneFgsReady) {
+            if (localStandby && !resumeUnlockedStandby()) holdStandbyCpu()
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - restoreAttemptAt < 5_000 || (foregroundRequestedAt != 0L && now - foregroundRequestedAt < 5_000)) return
+        restoreAttemptAt = now
+        restoreInProgress = true
+        try {
+            if (sessionActive && !VoiceService.microphoneFgsReady) endSession("foreground microphone stopped")
+            if (isDeviceInteractiveAndUnlocked()) {
+                startSession(listenNow = false)
+            } else {
+                // System-selected assistant and explicit permission allow a local detector
+                // on the lock screen. No cloud audio, screen capture or actions here.
+                sessionId++
+                sessionOn = false
+                localStandby = true
+                wakeInvalid = false
+                wakeDeadline = 0L
+                registerScreenLifecycle()
+                ensureWakeMonitor()
+                foregroundRequestedAt = now
+                runCatching {
+                    startForegroundService(Intent(this, VoiceService::class.java)
+                        .putExtra(VoiceService.EXTRA_WITH_PROJECTION, false))
+                }.onFailure { endSession("foreground microphone stopped") }
+                onStateChanged?.invoke()
+            }
+        } finally { restoreInProgress = false }
+    }
+
+    fun resetToKeyword(reason: String) {
+        if (!prefs.persistentWake || prefs.micMode != "wake") {
+            endSession(reason); return
+        }
+        if (!sessionActive) return
+        agent.stopLive(); agent.stopTask(false); voice.stop(); wake.stop()
+        pendingProjectionIntent = null
+        if (!isDeviceInteractiveAndUnlocked()) pauseForLocalStandby()
+        else {
+            prefs.wakeStopReason = reason
+            armWakeIfEnabled()
+        }
     }
 
     fun endSession(reason: String = "unknown", notice: String? = null) {
+        prefs.wakeStopReason = reason
+        // Explicit Stop (or permission/training/settings changes) must never be undone by a watchdog.
+        val transient = reason in setOf("service destroyed", "foreground microphone stopped", "screen locked",
+            "screen sharing stopped", "screen sharing failed", "skydive ended")
+        if (!transient) prefs.persistentWake = false
         if (reason != "service destroyed") prefs.resumeUntil = 0
+        releaseStandbyCpu()
         if (!sessionActive) return
         sessionOn = false
         localStandby = false
