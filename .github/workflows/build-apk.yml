@@ -25,6 +25,7 @@ jobs:
             git apply --check --binary malak-v5-personal.patch
             git apply --binary malak-v5-personal.patch
           fi
+          sed -i 's/"الكل","الجميع","كل الناس","everyone","all","المجموعة","له","لها"/"الكل","لكل","كل","الجميع","لجميع","جميع","كل الناس","جميع الناس","كل الاعضاء","جميع الاعضاء","everyone","all","all contacts","everybody","المجموعة","لمجموعه","له","لها"/' android/app/src/main/java/app/phonedive/DirectWhatsApp.kt
           git diff --check
       - uses: actions/setup-java@v5
         with:
