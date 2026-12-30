@@ -19,13 +19,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Apply reviewed system-assistant changes
+      - name: Apply reviewed personal assistant changes
         run: |
-          if [ ! -f android/app/src/test/java/app/phonedive/PersistentWakeTest.kt ]; then
-            git apply --check --binary malak-v4-role.patch
-            git apply --binary malak-v4-role.patch
+          if [ ! -f android/app/src/test/java/app/phonedive/PersonalAssistantTest.kt ]; then
+            git apply --check --binary malak-v5-personal.patch
+            git apply --binary malak-v5-personal.patch
           fi
-          sed -i 's/PersistentWakeSupport.isSelected(this)/PersistentWakeSupport.isSelected(this@AgentService)/g; s/PersistentWakeSupport.permissions(this)/PersistentWakeSupport.permissions(this@AgentService)/g' android/app/src/main/java/app/phonedive/AgentService.kt
           git diff --check
       - uses: actions/setup-java@v5
         with:
@@ -43,13 +42,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p preview
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Malak-1.0.11-unsigned.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Malak-1.0.12-unsigned.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner.jar -type f | sort -V | tail -1)
           cp "$signer" preview/apksigner.jar
-          (cd preview && sha256sum Malak-1.0.11-unsigned.apk apksigner.jar > SHA256SUMS)
+          (cd preview && sha256sum Malak-1.0.12-unsigned.apk apksigner.jar > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: Malak-1.0.11-offline-signing
+          name: Malak-1.0.12-offline-signing
           path: preview/
       - name: Save tested source to the preview branch
         run: |
@@ -57,6 +56,6 @@ jobs:
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Opt-in persistent Android assistant and wake diagnostics'
+            git commit -m 'Personal assistant, microphone isolation and private journal'
             git push origin HEAD:malak-preview
           fi
