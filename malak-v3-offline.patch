@@ -1,0 +1,540 @@
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index a8bfc2a..79a9774 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         applicationId = "app.phonedive"
+         minSdk = 30
+         targetSdk = 36
+-        versionCode = 11
+-        versionName = "1.0.9"
++        versionCode = 12
++        versionName = "1.0.10"
+         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
+         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
+@@ -52,7 +52,8 @@ android {
+             isMinifyEnabled = true
+             isShrinkResources = true
+             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
++            // CI emits unsigned releases when no private key is configured. Sign only off-runner.
++            signingConfig = signingConfigs.findByName("release")
+         }
+     }
+ }
+diff --git a/android/app/src/main/java/app/phonedive/AgentService.kt b/android/app/src/main/java/app/phonedive/AgentService.kt
+index ae57699..4c30ab0 100644
+--- a/android/app/src/main/java/app/phonedive/AgentService.kt
++++ b/android/app/src/main/java/app/phonedive/AgentService.kt
+@@ -59,26 +59,30 @@ class AgentService : AccessibilityService(), Voice.Listener {
+     // Standby captures only the local keyword. Never keep screen sharing, cloud audio or a task alive on the lock screen.
+     private var localStandby = false
+     private var wakeDeadline = 0L
++    private var wakeMonitor: kotlinx.coroutines.Job? = null
++    private var unlockRecovery: kotlinx.coroutines.Job? = null
++    private var wakeInvalid = false
+     val sessionActive: Boolean get() = sessionOn || localStandby
+     private val screenOffReceiver = object : BroadcastReceiver() {
+         override fun onReceive(context: Context, intent: Intent) {
+             when (intent.action) {
+                 Intent.ACTION_SCREEN_OFF -> {
+                     wakeDeadline = 0L
++                    unlockRecovery?.cancel()
+                     if (sessionOn) {
+                         if (prefs.lockedWakeStandby && prefs.micMode == "wake" && VoiceService.microphoneFgsReady) pauseForLocalStandby()
+                         else endSession("screen locked")
+                     }
+                 }
+-                Intent.ACTION_USER_PRESENT -> {
+-                    if (localStandby && isDeviceInteractiveAndUnlocked()) {
+-                        if (SystemClock.elapsedRealtime() <= wakeDeadline && wakeDeadline != 0L) {
+-                            wakeDeadline = 0L
+-                            startSession(listenNow = true)
+-                        } else {
+-                            wakeDeadline = 0L
+-                            VoiceService.updateSessionNotification(this@AgentService, true, false)
+-                            wake.start()
++                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
++                    // SCREEN_ON also covers phones with no secure keyguard. USER_PRESENT follows
++                    // the actual unlock on secured phones. Never resume tools before unlock.
++                    if (!localStandby) return
++                    unlockRecovery?.cancel()
++                    unlockRecovery = scope.launch {
++                        repeat(8) {
++                            delay(250)
++                            if (!localStandby || resumeUnlockedStandby()) return@launch
+                         }
+                     }
+                 }
+@@ -148,7 +152,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
+         projectionStream = MediaProjectionStream(this)
+         voice = Voice(this, prefs, this)
+         wake = WakeWord(this, { prefs.arabicWakeWord }, { onWakeWordDetected() }) {
+-            if (localStandby) endSession("local Arabic speech unavailable")
++            wakeInvalid = true
++            if (localStandby) endSession("custom wake phrase not enrolled")
+             else if (sessionOn) {
+                 overlay.state(AgentState.IDLE)
+                 overlay.agentText(Strings.of(this, prefs).getString(R.string.wake_ar_unavailable), 6000)
+@@ -319,7 +324,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
+         onStateChanged?.invoke()
+         if (BuildConfig.DEBUG) runCatching { unregisterReceiver(debug) }
+         if (::agent.isInitialized) {
+-            if (sessionOn) {
++            if (sessionActive) {
+                 prefs.resumeUntil = System.currentTimeMillis() + RESUME_WINDOW_MS
+                 Toast.makeText(
+                     applicationContext,
+@@ -353,6 +358,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
+             pendingProjectionIntent = projectionIntent
+         }
+         val withProjection = pendingProjectionIntent != null || projectionStream.isActive
++        if (!sessionActive) wakeInvalid = false
++        if (listenNow) wake.stop()
+         val resumedFromStandby = localStandby
+         if (resumedFromStandby) {
+             localStandby = false
+@@ -369,6 +376,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
+                 runCatching {
+                     registerReceiver(screenOffReceiver, IntentFilter().apply {
+                         addAction(Intent.ACTION_SCREEN_OFF)
++                        addAction(Intent.ACTION_SCREEN_ON)
+                         addAction(Intent.ACTION_USER_PRESENT)
+                     }, Context.RECEIVER_NOT_EXPORTED)
+                     screenOffRegistered = true
+@@ -385,6 +393,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
+             agent.warm()
+             apps.preload()
+             TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
++            ensureWakeMonitor()
+             L.i(TAG, "session started (provider=${prefs.provider}, micMode=${prefs.micMode}, projection=$withProjection)")
+         } else if (projectionIntent != null) {
+             val vsIntent = Intent(this, VoiceService::class.java)
+@@ -464,6 +473,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
+             return
+         }
+         if (!sessionOn) return
++        wakeInvalid = false
+         if (prefs.provider == "skydive" && projectionStream.isActive) {
+             projectionStream.stop()
+         }
+@@ -475,15 +485,50 @@ class AgentService : AccessibilityService(), Voice.Listener {
+         L.i(TAG, "settings applied (provider=${prefs.provider}, micMode=${prefs.micMode}, live model=${prefs.geminiLiveModel})")
+     }
+ 
++    private fun resumeUnlockedStandby(): Boolean {
++        if (!localStandby || !isDeviceInteractiveAndUnlocked()) return false
++        val askedWhileLocked = wakeDeadline != 0L && SystemClock.elapsedRealtime() <= wakeDeadline
++        wakeDeadline = 0L
++        wake.stop()
++        // Re-create the recorder even if the old recorder still claims to be running.
++        startSession(listenNow = askedWhileLocked)
++        return true
++    }
++
++    /** Recover only an explicitly armed session, never an opted-out or explicitly stopped one. */
++    private fun ensureWakeMonitor() {
++        if (wakeMonitor?.isActive == true) return
++        wakeMonitor = scope.launch {
++            while (sessionActive) {
++                delay(2000)
++                val decision = WakeRecovery.decide(
++                    armed = sessionActive && prefs.micMode == "wake",
++                    foregroundMic = VoiceService.microphoneFgsReady, trained = !wakeInvalid,
++                    localStandby = localStandby, lockedStandbyAllowed = prefs.lockedWakeStandby,
++                    unlocked = isDeviceInteractiveAndUnlocked(), detectorActive = wake.active,
++                    idle = !agent.busy && !agent.waiting && !memory.isRecording && !voice.listening &&
++                        agent.liveClient?.micStreaming != true,
++                    wakePending = wakeDeadline != 0L && SystemClock.elapsedRealtime() <= wakeDeadline
++                )
++                when (decision) {
++                    WakeRecovery.Decision.NONE -> Unit
++                    WakeRecovery.Decision.REARM -> if (localStandby) wake.start() else armWakeIfEnabled()
++                    WakeRecovery.Decision.RESUME_IDLE, WakeRecovery.Decision.RESUME_LISTENING -> resumeUnlockedStandby()
++                }
++            }
++        }
++    }
++
+     /** Arms the offline "Hey Jarvis" detector when micMode == "wake" and the mic is otherwise idle. */
+     fun armWakeIfEnabled() {
+-        if (!isDeviceInteractiveAndUnlocked() || !sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting || memory.isRecording || voice.listening) return
++        if (wakeInvalid || !VoiceService.microphoneFgsReady || !isDeviceInteractiveAndUnlocked() || !sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting || memory.isRecording || voice.listening) return
+         if (agent.liveClient?.micStreaming == true) return
+         wake.start()
+         overlay.state(AgentState.WAKE)
+     }
+ 
+     private fun onWakeWordDetected() {
++        if (!sessionActive || prefs.micMode != "wake" || wakeInvalid) return
+         if (localStandby) {
+             if (!prefs.lockedWakeStandby || prefs.micMode != "wake" || !VoiceService.microphoneFgsReady) {
+                 endSession("standby unavailable")
+@@ -495,6 +540,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
+                 // A keyword alone is NOT authorization to unlock or execute. Wait for a real user unlock.
+                 wakeDeadline = SystemClock.elapsedRealtime() + 15_000L
+                 VoiceService.updateSessionNotification(this, true, true)
++                // Keep keyword-only standby. A fresh capture will be armed by the monitor.
+                 wake.start()
+             }
+             return
+@@ -541,12 +587,13 @@ class AgentService : AccessibilityService(), Voice.Listener {
+         overlay.hide()
+         onStateChanged?.invoke()
+         VoiceService.updateSessionNotification(this, true, false)
++        ensureWakeMonitor()
+         wake.start()
+         TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
+     }
+ 
+     fun onForegroundMicStopped() {
+-        if (localStandby) endSession("standby microphone stopped")
++        if (sessionActive && prefs.micMode == "wake") endSession("foreground microphone stopped")
+     }
+ 
+     fun endSession(reason: String = "unknown", notice: String? = null) {
+@@ -555,6 +602,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
+         sessionOn = false
+         localStandby = false
+         wakeDeadline = 0L
++        wakeMonitor?.cancel()
++        wakeMonitor = null
++        unlockRecovery?.cancel()
++        unlockRecovery = null
+         onStateChanged?.invoke()
+         if (screenOffRegistered) {
+             runCatching { unregisterReceiver(screenOffReceiver) }
+diff --git a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+index 93103d3..5d12ce8 100644
+--- a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
++++ b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+@@ -43,15 +43,17 @@ internal class MalakWakeWord(private val context: Context, private val onWake: (
+                 main.post { if (!released && id == generation) { capture.stop(); onWake() } }
+                 true
+             } else false
+-        }, onFailure = { main.post { if (!released && id == generation) unavailable() } })
++        }, onFailure = {
++            // Temporary microphone contention/silencing is recoverable. The service watchdog
++            // will restart this detector as soon as it is safe to do so.
++            L.w("MalakWakeWord", "Local wake audio interrupted; waiting for rearm")
++        })
+     }
+     fun stop() { generation++; capture.stop() }
+     fun release() { released = true; stop() }
+     private fun unavailable() {
+-        main.post {
+-            if (released) return@post
+-            Toast.makeText(context, Strings.of(context, Prefs(context)).getString(R.string.wake_ar_unavailable), Toast.LENGTH_LONG).show()
+-            onUnavailable()
+-        }
++        if (released) return
++        Toast.makeText(context, Strings.of(context, Prefs(context)).getString(R.string.wake_ar_unavailable), Toast.LENGTH_LONG).show()
++        onUnavailable()
+     }
+ }
+diff --git a/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt b/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
+index e779556..ba4ed0c 100644
+--- a/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
++++ b/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
+@@ -9,25 +9,35 @@ import kotlin.math.*
+ 
+ /** Captures short speech segments locally. No raw audio is stored or uploaded. */
+ internal class WakeAudioCapture {
+-    @Volatile private var running = false
+-    @Volatile private var record: AudioRecord? = null
+-    private var thread: Thread? = null
+-    val active get() = running
++    private class Run {
++        @Volatile var running = true
++        @Volatile var record: AudioRecord? = null
++        lateinit var worker: Thread
++    }
++    @Volatile private var current: Run? = null
++    val active get() = current?.running == true
+ 
+     @Synchronized fun start(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
+-        if (running) return
+-        running = true
+-        thread = Thread({ capture(continuous, onSegment, onFailure) }, "Malak-local-wake").apply { start() }
++        val previous = current
++        if (previous?.running == true) return
++        // A stopped worker must finish releasing its recorder before a replacement can acquire it.
++        if (previous != null && previous.worker.isAlive) {
++            runCatching { previous.worker.join(800) }
++            if (previous.worker.isAlive) { onFailure(); return }
++        }
++        val run = Run()
++        run.worker = Thread({ capture(run, continuous, onSegment, onFailure) }, "Malak-local-wake")
++        current = run
++        run.worker.start()
+     }
+     @Synchronized fun stop() {
+-        running = false
+-        runCatching { record?.stop() }
+-        val worker = thread
+-        if (worker != null && worker !== Thread.currentThread()) runCatching { worker.join(700) }
+-        thread = null
++        val run = current ?: return
++        run.running = false
++        runCatching { run.record?.stop() }
++        if (run.worker !== Thread.currentThread()) runCatching { run.worker.join(800) }
+     }
+     @SuppressLint("MissingPermission")
+-    private fun capture(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
++    private fun capture(run: Run, continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
+         var local: AudioRecord? = null
+         var failed = false
+         try {
+@@ -35,19 +45,23 @@ internal class WakeAudioCapture {
+             val minimum=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
+             require(minimum>0)
+             val rec=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(minimum,block*12))
+-            local=rec; record=rec
++            local=rec; run.record=rec
+             require(rec.state==AudioRecord.STATE_INITIALIZED)
+-            if (!running) return
++            if (!run.running) return
+             rec.startRecording(); require(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING)
+             val start=SystemClock.elapsedRealtime(); val frame=ShortArray(block); val prefix=ArrayDeque<ShortArray>()
+-            val segment=ArrayList<ShortArray>(); var noise=75.0; var voice=false; var quiet=0; var voiced=0; var onset=0
+-            while (running) {
++            val segment=ArrayList<ShortArray>(); var noise=75.0; var voice=false; var quiet=0; var voiced=0; var onset=0; var zeroFrames=0
++            while (run.running) {
+                 if (!continuous && SystemClock.elapsedRealtime()-start>9000) { failed=true; break }
+                 var count=0
+-                while (running && count<block) { val n=rec.read(frame,count,block-count); if(n<=0) break; count+=n }
+-                if (!running) break
++                while (run.running && count<block) { val n=rec.read(frame,count,block-count); if(n<=0) break; count+=n }
++                if (!run.running) break
+                 if (count != block) { failed=true; break }
+                 val rms=sqrt(frame.sumOf { it.toDouble()*it }/block)
++                // Android or another recorder can silence a technically active AudioRecord.
++                // Restart capture on sustained exact-zero frames, not normal quiet audio.
++                zeroFrames = if (rms == 0.0) zeroFrames + 1 else 0
++                if (continuous && zeroFrames >= 200) { failed=true; break }
+                 val speech=rms>max(145.0,noise*2.6)
+                 if (!voice) {
+                     prefix.addLast(frame.copyOf()); while(prefix.size>5) prefix.removeFirst()
+@@ -67,7 +81,13 @@ internal class WakeAudioCapture {
+                     }
+                 }
+             }
+-        } catch (_: Exception) { failed=running }
+-        finally { runCatching { local?.stop() }; runCatching { local?.release() }; if(record===local) record=null; val notify=failed&&running; running=false; if(notify) onFailure() }
++        } catch (_: Exception) { failed=run.running }
++        finally {
++            runCatching { local?.stop() }; runCatching { local?.release() }
++            run.record = null
++            val notify = failed && run.running && current === run
++            run.running = false
++            if (notify) onFailure()
++        }
+     }
+ }
+diff --git a/android/app/src/main/java/app/phonedive/WakeRecovery.kt b/android/app/src/main/java/app/phonedive/WakeRecovery.kt
+new file mode 100644
+index 0000000..f3a2d68
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/WakeRecovery.kt
+@@ -0,0 +1,17 @@
++package app.phonedive
++
++/** Pure state decisions; screen lock never authorizes actions or cloud audio. */
++internal object WakeRecovery {
++    enum class Decision { NONE, REARM, RESUME_IDLE, RESUME_LISTENING }
++    fun decide(armed: Boolean, foregroundMic: Boolean, trained: Boolean,
++               localStandby: Boolean, lockedStandbyAllowed: Boolean,
++               unlocked: Boolean, detectorActive: Boolean, idle: Boolean, wakePending: Boolean): Decision {
++        if (!armed || !foregroundMic || !trained) return Decision.NONE
++        if (localStandby && unlocked)
++            return if (wakePending) Decision.RESUME_LISTENING else Decision.RESUME_IDLE
++        if (detectorActive) return Decision.NONE
++        if (localStandby && lockedStandbyAllowed && !unlocked) return Decision.REARM
++        if (!localStandby && unlocked && idle) return Decision.REARM
++        return Decision.NONE
++    }
++}
+diff --git a/android/app/src/main/java/app/phonedive/WakeWord.kt b/android/app/src/main/java/app/phonedive/WakeWord.kt
+index 4090898..a879dbf 100644
+--- a/android/app/src/main/java/app/phonedive/WakeWord.kt
++++ b/android/app/src/main/java/app/phonedive/WakeWord.kt
+@@ -44,11 +44,12 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+     @Volatile private var running = false
+     @Volatile private var released = false
+     private var worker: Thread? = null
++    @Volatile private var runningRecord: AudioRecord? = null
++    @Volatile private var generation = 0L
+     private var lastTriggerAt = 0L
+ 
+     val active get() = running
+ 
+-    @Synchronized
+     private fun ensureModelsLoaded(): Boolean {
+         if (kwSession != null) return true
+         return runCatching {
+@@ -81,9 +82,10 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+ 
+     @Synchronized
+     fun start() {
+-        if (running || released) return
++        if (running || released || worker?.isAlive == true) return
++        val id = ++generation
+         running = true
+-        worker = Thread({ loop() }, "PhoneDive-WakeWord").apply {
++        worker = Thread({ loop(id) }, "PhoneDive-WakeWord").apply {
+             priority = Thread.NORM_PRIORITY
+             start()
+         }
+@@ -91,13 +93,12 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+ 
+     @Synchronized
+     fun stop() {
+-        if (!running) return
++        generation++
+         running = false
++        runCatching { runningRecord?.stop() }
+         val t = worker
+-        worker = null
+-        if (t != null && t !== Thread.currentThread()) {
+-            runCatching { t.join(450) }
+-        }
++        if (t != null && t !== Thread.currentThread()) runCatching { t.join(600) }
++        if (t?.isAlive != true) worker = null
+     }
+ 
+     @Synchronized
+@@ -153,8 +154,13 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+     }
+ 
+     @SuppressLint("MissingPermission")
+-    private fun loop() {
+-        if (!ensureModelsLoaded()) { running = false; return }
++    private fun loop(id: Long) {
++        try { captureLoop(id) } finally { if (id == generation) running = false }
++    }
++
++    @SuppressLint("MissingPermission")
++    private fun captureLoop(id: Long) {
++        if (!ensureModelsLoaded()) return
+         val rate = 16000
+         val step = 1280 // 80ms
+         val overlap = 480 // 3 * 160
+@@ -162,7 +168,7 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+         var rec: AudioRecord? = null
+         // Retry briefly in case SpeechRecognizer is still releasing the mic HAL right after a task/cancel.
+         for (attempt in 0 until 4) {
+-            if (!running || released) return
++            if (!running || released || generation != id) return
+             val candidate = runCatching {
+                 AudioRecord(
+                     MediaRecorder.AudioSource.MIC,
+@@ -197,10 +203,13 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+         var logPeakRms = 0.0
+         var triggered = false
+ 
+-        rec.startRecording()
+-        L.i(TAG, "WakeWord armed ('Hey Jarvis', src=MIC, threshold=$THRESHOLD)")
++        runningRecord = rec
+         try {
+-            while (running && !released) {
++            if (!running || released || generation != id) return
++            rec.startRecording()
++            L.i(TAG, "WakeWord armed ('Hey Jarvis', src=MIC, threshold=$THRESHOLD)")
++            var zeros = 0
++            while (running && !released && generation == id) {
+                 var read = 0
+                 while (read < step && running && !released) {
+                     val n = rec.read(pcm, read, step - read)
+@@ -217,6 +226,8 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+                     sumSq += v * v
+                 }
+                 val rms = sqrt(sumSq / step)
++                zeros = if (rms == 0.0) zeros + 1 else 0
++                if (zeros >= 50) break
+                 if (rms > logPeakRms) logPeakRms = rms
+                 if (rms >= 90.0) activeHangover = 32 // 32 * 80ms = ~2.5s hangover after voice activity!
+                 else if (activeHangover > 0) activeHangover--
+@@ -253,12 +264,13 @@ internal class JarvisWakeWord(private val context: Context, private val onWake:
+         } catch (e: Exception) {
+             L.w(TAG, "WakeWord loop error: ${e.message}")
+         } finally {
+-            runCatching { rec.stop(); rec.release() }
++            runCatching { rec.stop() }
++            runCatching { rec.release() }
++            if (runningRecord === rec) runningRecord = null
+             L.i(TAG, "WakeWord mic released (triggered=$triggered)")
+         }
+-        if (triggered && !released) {
+-            chime()
+-            main.post { onWake() }
++        if (triggered && !released && generation == id) {
++            main.post { if (!released && generation == id) { chime(); onWake() } }
+         }
+     }
+ 
+diff --git a/android/app/src/test/java/app/phonedive/WakeRecoveryTest.kt b/android/app/src/test/java/app/phonedive/WakeRecoveryTest.kt
+new file mode 100644
+index 0000000..e94b220
+--- /dev/null
++++ b/android/app/src/test/java/app/phonedive/WakeRecoveryTest.kt
+@@ -0,0 +1,32 @@
++package app.phonedive
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class WakeRecoveryTest {
++    private fun decide(armed: Boolean = true, mic: Boolean = true, trained: Boolean = true,
++                       standby: Boolean = false, allowLocked: Boolean = true,
++                       unlocked: Boolean = true, active: Boolean = false,
++                       idle: Boolean = true, pending: Boolean = false) =
++        WakeRecovery.decide(armed, mic, trained, standby, allowLocked, unlocked, active, idle, pending)
++
++    @Test fun unlockRestartsEvenWhenOldRecorderReportsActive() {
++        assertEquals(WakeRecovery.Decision.RESUME_IDLE, decide(standby=true, active=true))
++    }
++    @Test fun explicitRecentWakeCanResumeListeningOnlyAfterUnlock() {
++        assertEquals(WakeRecovery.Decision.RESUME_LISTENING, decide(standby=true, pending=true))
++        assertEquals(WakeRecovery.Decision.REARM, decide(standby=true, unlocked=false, pending=true))
++    }
++    @Test fun noRestartAfterStopOrPermissionLossOrMissingProfile() {
++        assertEquals(WakeRecovery.Decision.NONE, decide(armed=false, standby=true))
++        assertEquals(WakeRecovery.Decision.NONE, decide(mic=false))
++        assertEquals(WakeRecovery.Decision.NONE, decide(trained=false))
++        assertEquals(WakeRecovery.Decision.NONE, decide(standby=true, unlocked=false, allowLocked=false))
++    }
++    @Test fun recoverDeadIdleDetectorButDoNotCompeteWithLiveMic() {
++        assertEquals(WakeRecovery.Decision.REARM, decide())
++        assertEquals(WakeRecovery.Decision.NONE, decide(idle=false))
++        assertEquals(WakeRecovery.Decision.NONE, decide(active=true))
++        assertEquals(WakeRecovery.Decision.NONE, decide(unlocked=false))
++    }
++}
+diff --git a/docs/malak-release.md b/docs/malak-release.md
+new file mode 100644
+index 0000000..75040bd
+--- /dev/null
++++ b/docs/malak-release.md
+@@ -0,0 +1,21 @@
++# Malak preview build
++
++The active Android preview is built from the `malak-preview` branch.
++The package stays `app.phonedive` with a strictly increasing versionCode.
++Run the Build & Release Android APK workflow manually from that branch.
++
++The workflow builds and tests an unsigned Android package. After downloading
++the artifact, sign the APK offline with the same private release key on each
++version. Verify the certificate fingerprint after signing. Never commit
++the private key or password to Git; keep a secure offline backup.
++
++To migrate from an earlier APK signed with a different test certificate,
++Android may require a one-time uninstall/reinstall. Preserve API credentials
++and settings privately before uninstalling. Subsequent APK updates can install
++over the persistent-key version when the version code increases.
++
++Wake-word standby is opt-in. Capture only the local trained phrase while locked;
++no cloud audio, screen capture or actions should run while locked. Confirm on-device
++with five screen lock/unlock cycles, a period of screen-off standby, a microphone
++interruption, and explicit Stop. A user must manually unlock their own phone.
++OEM background and permission restrictions may still apply.
