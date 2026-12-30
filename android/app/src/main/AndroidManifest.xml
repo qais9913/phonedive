@@ -27,7 +27,7 @@
     <application android:label="@string/app_name" android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:theme="@style/Theme.PhoneDive" android:allowBackup="false"
+        android:theme="@style/Theme.PhoneDive" android:allowBackup="false" android:dataExtractionRules="@xml/malak_backup_rules" android:fullBackupContent="@xml/malak_legacy_backup"
         android:networkSecurityConfig="@xml/network">
 
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"

@@ -369,7 +369,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
         val withProjection = pendingProjectionIntent != null || projectionStream.isActive
         if (!sessionActive) wakeInvalid = false
-        if (listenNow) wake.stop()
+        if (listenNow) { wake.stop(); overlay.hideAnswer() }
         val resumedFromStandby = localStandby
         if (resumedFromStandby) {
             localStandby = false
@@ -563,6 +563,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
         if (!isDeviceInteractiveAndUnlocked()) return
         if (!sessionOn || agent.busy || agent.waiting) return
+        overlay.hideAnswer()
         if (agent.liveClient != null || agent.startLiveIfSelected()) {
             agent.liveClient?.setMicActive(true)
             overlay.state(AgentState.LISTENING)

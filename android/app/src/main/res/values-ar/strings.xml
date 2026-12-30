@@ -475,4 +475,23 @@
     <string name="persistent_wake_role_needed">اختَر مَلَك كمساعد رقمي افتراضي من إعدادات النظام.</string>
     <string name="persistent_wake_off">متوقف</string>
     <string name="persistent_wake_status">مساعد النظام: %1$s\nصلاحية التحكم: %2$s\nخدمة المايك: %3$s\nكاشف النداء: %4$s\nالجاهزية الدائمة: %5$s\nآخر توقف: %6$s\nآخر تطابق النداء / الحد: %7$s</string>
+    <string name="wake_train_replace">تم قبول تسجيلين. سجّل العينة الثالثة مرة أخرى.</string>
+    <string name="button_only_voice">المايك مطفأ حتى ضغط زر المساعد</string>
+    <string name="button_only_hint">يتوقف تسجيل الصوت تمامًا أثناء الانتظار. استدعِ المساعد من زر النظام أو إيماءة المساعد ليبدأ المايك أثناء المحادثة فقط. النداء الصوتي يتطلب الاستماع المحلي وظهور مؤشّر أندرويد للمايك.</string>
+    <string name="direct_whatsapp_title">إرسال رسائل واتساب الصريحة مباشرة</string>
+    <string name="direct_whatsapp_hint">بدون موافقة ثانية فقط إذا تطابق اسم المحادثة ونص الرسالة وزر الإرسال. مثال: ابعت لسارة: جاهز. للرد اذكر المرسل والمجموعة ونص الرد. الأوامر الغامضة والحساسة تحتاج موافقة. يؤدي تفعيل الخيار إلى إيقاف وضع YOLO العام.</string>
+    <string name="journal_title">مذكراتي الخاصة</string>
+    <string name="journal_open">فتح المذكرات الخاصة</string>
+    <string name="journal_hint">قل احفظ اليوم كذا، أو شو سجلنا؟ تحفظ المذكرات مشفّرة على هذا الهاتف وتظهر محليًا. يمكنك مراجعتها وحذفها من هنا.</string>
+    <string name="journal_input">اكتب ملاحظة شخصية</string>
+    <string name="journal_add">حفظ الملاحظة</string>
+    <string name="journal_saved">تم حفظ الملاحظة بشكل خاص على هاتفك.</string>
+    <string name="journal_error">تعذر حفظ المذكرات أو قراءتها. تحقق من الهاتف وحاول مجددًا.</string>
+    <string name="journal_empty">لا توجد مذكرات محفوظة.</string>
+    <string name="journal_local_result">عرضت %1$d ملاحظة محفوظة محليًا على هاتفك.</string>
+    <string name="journal_delete">حذف الملاحظة</string>
+    <string name="journal_delete_question">حذف هذه الملاحظة؟</string>
+    <string name="wake_train_silenced">أندرويد كتم المايك. أوقف الجلسات الصوتية الأخرى، وافصل البلوتوث إذا لزم، ثم جرّب.</string>
+    <string name="voice_isolation_title">عزل صوت المايك</string>
+    <string name="voice_isolation_hint">يسمع من المايك مع تقليل الصدى والضجيج إذا دعم الجهاز ذلك، وخفض صوت الوسائط مؤقتًا أثناء الطلب الصوتي. لا يضمن عزل شخص واحد بالكامل.</string>
 </resources>

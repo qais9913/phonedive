@@ -450,6 +450,39 @@ class MainActivity : Activity() {
         voiceCard.addView(persistentWakeButton, lp(bottom = 6))
         persistentWakeStatus = mutedText("")
         voiceCard.addView(persistentWakeStatus, lp(bottom = 12))
+        voiceCard.addView(pillButton(getString(R.string.button_only_voice), accentBlue) {
+            AlertDialog.Builder(this, dialogTheme).setTitle(R.string.button_only_voice)
+                .setMessage(R.string.button_only_hint)
+                .setPositiveButton(R.string.btn_allow) { _, _ ->
+                    prefs.persistentWake=false
+                    prefs.lockedWakeStandby=false
+                    prefs.buttonOnlyAssistant=true
+                    prefs.micMode="smart"
+                    AgentService.instance?.endSession("button-only selected")
+                    refresh()
+                }.setNegativeButton(android.R.string.cancel,null).show()
+        }, lp(bottom = 8))
+        voiceCard.addView(mutedText(getString(R.string.button_only_hint)),lp(bottom=10))
+        voiceCard.addView(switchRow(getString(R.string.direct_whatsapp_title),prefs.directWhatsAppSend) { enabled ->
+            if(!enabled){prefs.directWhatsAppSend=false;refresh()}
+            else AlertDialog.Builder(this, dialogTheme).setTitle(R.string.direct_whatsapp_title)
+                .setMessage(R.string.direct_whatsapp_hint)
+                .setPositiveButton(R.string.btn_allow) { _, _ ->
+                    prefs.directWhatsAppSend=true
+                    prefs.yoloMode=false
+                    AgentService.instance?.applySettings()
+                    refresh()
+                }.setNegativeButton(android.R.string.cancel,null).setOnCancelListener{refresh()}.show()
+        })
+        voiceCard.addView(mutedText(getString(R.string.direct_whatsapp_hint)),lp(bottom=10))
+        voiceCard.addView(switchRow(getString(R.string.voice_isolation_title),prefs.isolateVoice) {
+            prefs.isolateVoice = it
+            if (prefs.persistentWake) {
+                AgentService.instance?.resetToKeyword("voice isolation changed")
+            } else AgentService.instance?.applySettings()
+            refresh()
+        })
+        voiceCard.addView(mutedText(getString(R.string.voice_isolation_hint)), lp(bottom=8))
         voiceCard.addView(pillButton(getString(R.string.persistent_wake_refresh), accentBlue) { refresh() }, lp(bottom = 8))
         voiceCard.addView(divider(), lp(top = 4, bottom = 6))
         voiceCard.addView(switchRow(getString(R.string.switch_arabic_wake), prefs.arabicWakeWord) {
@@ -459,7 +492,8 @@ class MainActivity : Activity() {
         })
         voiceCard.addView(mutedText(getString(R.string.hint_arabic_wake)), lp(bottom = 8))
         voiceCard.addView(pillButton(getString(R.string.wake_train_title), accentBlue) {
-            WakeTrainingDialog.show(this) { refresh() }
+            val wasPersistent = prefs.persistentWake
+            WakeTrainingDialog.show(this) { if (wasPersistent) preparePersistentWake() else refresh() }
         }, lp(bottom = 8))
         voiceCard.addView(switchRow(getString(R.string.auto_screen_on_wake), prefs.autoScreenOnWake && prefs.screenshotConsent) { on ->
             if (!on) { prefs.autoScreenOnWake = false; refresh() }
@@ -607,6 +641,9 @@ class MainActivity : Activity() {
         advancedBody.addView(noteCard)
 
         settingsPage.addView(advancedBody)
+        settingsPage.addView(sectionLabel(getString(R.string.journal_title)), lp(top=10,bottom=6))
+        settingsPage.addView(pillButton(getString(R.string.journal_open), accentBlue) { showPrivateJournal() }, lp(bottom=8))
+        settingsPage.addView(mutedText(getString(R.string.journal_hint)),lp(bottom=12))
         settingsPage.addView(setupLink(getString(R.string.update_check, BuildConfig.VERSION_NAME)) { checkForUpdate(asked = true) }, lp(top = 14))
         root.addView(settingsPage)
 
@@ -683,7 +720,7 @@ class MainActivity : Activity() {
             return
         }
         if (prefs.arabicWakeWord && WakeProfileStore.load(this) == null) {
-            WakeTrainingDialog.show(this) { refresh() }
+            WakeTrainingDialog.show(this) { preparePersistentWake() }
             return
         }
         if (!PersistentWakeSupport.permissions(this)) {
@@ -715,6 +752,7 @@ class MainActivity : Activity() {
         if (prefs.provider == "skydive" && !prefs.screenshotConsent) return
         if (svc.sessionActive) svc.endSession("settings changed")
         prefs.micMode = "wake"
+        prefs.buttonOnlyAssistant = false
         prefs.lockedWakeStandby = true
         prefs.persistentWakeArmedAt = System.currentTimeMillis()
         prefs.persistentWake = true
@@ -1483,6 +1521,7 @@ class MainActivity : Activity() {
                 Choice(getString(m.second), getString(m.third), icon, m.first == prefs.micMode) {
                     prefs.micMode = m.first
                     if (m.first != "wake") prefs.persistentWake = false
+                    prefs.buttonOnlyAssistant = false
                     AgentService.instance?.applySettings()
                     refresh()
                 }
@@ -1874,6 +1913,7 @@ class MainActivity : Activity() {
             micBar.addView(segmentBtn(label, prefs.micMode == id) {
                 prefs.micMode = id
                 if (id != "wake") prefs.persistentWake = false
+                prefs.buttonOnlyAssistant = false
                 AgentService.instance?.applySettings()
                 refresh()
             })
@@ -2014,6 +2054,36 @@ class MainActivity : Activity() {
         optionalPermList.addView(accessRow(getString(R.string.perm_notifications), notif) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
+    }
+
+    private fun showPrivateJournal() {
+        // No provider can see private journal UI. Return to assistant mode manually afterward.
+        AgentService.instance?.endSession("private journal opened")
+        val journal=PrivateJournal(this)
+        val notes=journal.read().getOrElse {
+            Toast.makeText(this,R.string.journal_error,Toast.LENGTH_LONG).show(); return
+        }
+        val list = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16f),dp(8f),dp(16f),dp(8f)) }
+        val input=cleanInput(getString(R.string.journal_input),"").apply{setSingleLine(false);maxLines=4}
+        list.addView(input,lp(bottom=6))
+        var dialog:AlertDialog?=null
+        list.addView(pillButton(getString(R.string.journal_add),accentBlue){
+            if(journal.add(input.text.toString())) { dialog?.dismiss(); showPrivateJournal() }
+            else Toast.makeText(this,R.string.journal_error,Toast.LENGTH_SHORT).show()
+        },lp(bottom=10))
+        if(notes.isEmpty()) list.addView(mutedText(getString(R.string.journal_empty)))
+        notes.forEach { n ->
+            list.addView(mutedText(PrivateJournal.format(n)),lp(bottom=5))
+            list.addView(setupLink(getString(R.string.journal_delete)) {
+                AlertDialog.Builder(this,dialogTheme).setMessage(R.string.journal_delete_question)
+                    .setPositiveButton(R.string.journal_delete){_,_-> if(journal.remove(n)){dialog?.dismiss();showPrivateJournal()} }
+                    .setNegativeButton(android.R.string.cancel,null).show()
+            },lp(bottom=12))
+        }
+        val scroll=ScrollView(this).apply{addView(list)}
+        dialog=AlertDialog.Builder(this,dialogTheme).setTitle(R.string.journal_title).setView(scroll)
+            .setPositiveButton(android.R.string.ok,null).create()
+        dialog?.show()
     }
 
     private fun renderMemory() {

@@ -475,4 +475,23 @@
     <string name="persistent_wake_role_needed">Select Malak as the default digital assistant in system settings.</string>
     <string name="persistent_wake_off">Off</string>
     <string name="persistent_wake_status">System assistant: %1$s\nPhone control: %2$s\nForeground mic: %3$s\nLocal detector: %4$s\nAlways ready: %5$s\nLast stop: %6$s\nLast phrase distance / threshold: %7$s</string>
+    <string name="wake_train_replace">Two examples matched. Record the third again.</string>
+    <string name="button_only_voice">Mic off until assistant button</string>
+    <string name="button_only_hint">Microphone is fully off while waiting. Long-press the assistant shortcut or use the system assistant gesture; the mic opens only for that conversation. Voice wake mode necessarily listens locally and displays the Android mic indicator.</string>
+    <string name="direct_whatsapp_title">Direct explicit WhatsApp messages</string>
+    <string name="direct_whatsapp_hint">Send without a second approval only when your exact recipient, exact typed draft and Send control are independently verified. Example: Send to Sara: Ready. To reply to a named sender: state the group, sender and exact reply. Ambiguous or sensitive actions still require approval. This turns off broad YOLO mode.</string>
+    <string name="journal_title">My private journal</string>
+    <string name="journal_open">Open private journal</string>
+    <string name="journal_hint">Say “save a note: …” or “show my notes”. Saved notes are encrypted on this phone and displayed locally. Open the journal to review or delete them.</string>
+    <string name="journal_input">Write a personal note</string>
+    <string name="journal_add">Save note</string>
+    <string name="journal_saved">Note saved privately on this phone.</string>
+    <string name="journal_error">Unable to save or read the private journal. Check the phone and try again.</string>
+    <string name="journal_empty">No saved notes yet.</string>
+    <string name="journal_local_result">Displayed %1$d saved notes locally on your phone.</string>
+    <string name="journal_delete">Delete note</string>
+    <string name="journal_delete_question">Delete this note?</string>
+    <string name="wake_train_silenced">Android muted this microphone. Close other voice sessions, disconnect Bluetooth if needed, and retry.</string>
+    <string name="voice_isolation_title">Voice isolation</string>
+    <string name="voice_isolation_hint">Use the physical microphone, echo and noise reduction when supported, and temporarily lower media audio during a spoken request. Not guaranteed to isolate a single person.</string>
 </resources>

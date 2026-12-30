@@ -28,12 +28,12 @@ internal object MalakPhrase {
 /** No OS language pack or cloud recognizer. Only local acoustic templates enrolled by the owner. */
 internal class MalakWakeWord(private val context: Context, private val onWake: () -> Unit, private val onUnavailable: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
-    private val capture = WakeAudioCapture()
+    private val capture = WakeAudioCapture(context)
     @Volatile private var generation = 0L
     @Volatile private var released = false
     val active get() = capture.active
-    @Volatile var diagnostic: String = "—"
-        private set
+    @Volatile private var matchDiagnostic: String = "—"
+    val diagnostic: String get() = "$matchDiagnostic / ${capture.diagnostic}"
 
     fun start() {
         if (released || capture.active) return
@@ -45,7 +45,7 @@ internal class MalakWakeWord(private val context: Context, private val onWake: (
             val distances = if (template != null) profile.samples.map { WakeAcoustics.distance(template, it) }.sorted() else emptyList()
             val median = distances.getOrNull(1)
             val match = median != null && median <= profile.threshold
-            diagnostic = if (median == null || !median.isFinite()) "—"
+            matchDiagnostic = if (median == null || !median.isFinite()) "—"
                 else String.format(java.util.Locale.US, "%.2f / %.2f", median, profile.threshold)
             if (match) {
                 main.post { if (!released && id == generation) { capture.stop(); chime(); onWake() } }

@@ -554,13 +554,13 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs, 
         for (attempt in 0 until 6) {
             if (!r.alive) return null
             val rec = runCatching {
-                AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                AudioRecord(if (Prefs(context).isolateVoice) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, SileroVad.FRAME * 16))
             }.getOrNull()
             if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
                 val started = runCatching { rec.startRecording(); rec.recordingState == AudioRecord.RECORDSTATE_RECORDING }
                     .getOrDefault(false)
-                if (started) return MicSource(rec)
+                if (started) return MicSource(rec, MicIsolation(context, rec, Prefs(context).isolateVoice, duckMedia = true))
             }
             runCatching { rec?.release() }
             runCatching { Thread.sleep(150) }
@@ -568,7 +568,7 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs, 
         return null
     }
 
-    private class MicSource(private val rec: AudioRecord) : Source {
+    private class MicSource(private val rec: AudioRecord, private val isolation: MicIsolation) : Source {
         private var closed = false
         override fun read(buf: ShortArray): Int {
             var got = 0
@@ -584,6 +584,7 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs, 
             closed = true
             runCatching { rec.stop() }
             runCatching { rec.release() }
+            isolation.release()
         }
     }
 

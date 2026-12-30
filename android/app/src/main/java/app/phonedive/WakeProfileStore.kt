@@ -12,7 +12,7 @@ internal object WakeProfileStore {
     fun load(context: Context): WakeProfile? = runCatching {
         val obj=JSONObject(String(file(context).readFully(), Charsets.UTF_8)); val arr=obj.getJSONArray("samples")
         if(arr.length()!=3) return null
-        val templates=(0 until arr.length()).map { i -> val sample=arr.getJSONArray(i); require(sample.length() in 12..150); Array(sample.length()){j->val frame=sample.getJSONArray(j); require(frame.length()==WakeAcoustics.DIM); FloatArray(frame.length()){k->frame.getDouble(k).toFloat().also{require(it.isFinite())}}} }
+        val templates=(0 until arr.length()).map { i -> val sample=arr.getJSONArray(i); require(sample.length() in 8..150); Array(sample.length()){j->val frame=sample.getJSONArray(j); require(frame.length()==WakeAcoustics.DIM); FloatArray(frame.length()){k->frame.getDouble(k).toFloat().also{require(it.isFinite())}}} }
         val threshold=obj.getDouble("threshold"); require(threshold in 0.22..0.48)
         WakeProfile(obj.getString("phrase"),templates,threshold)
     }.getOrNull()

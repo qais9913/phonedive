@@ -10,6 +10,7 @@ class Task(val id: String, var text: String) {
     val attempted = HashSet<Pair<Int, String>>() // (screenFingerprint, rawCmd) loop breaker!
     val trace = ArrayList<MacroStep>()
     var approved = false
+    internal val directSendGate = DirectSendGate()
     var lookNext = false
     var stuck = 0
     var extraContext: String? = null

@@ -55,6 +55,7 @@ class Prefs(context: Context) {
     /** Gemini Live: true = no speech after a phone action (speak only for a question). */
     var quietAfterActions: Boolean get() = bool("quiet_after_actions", true); set(v) = put("quiet_after_actions", v)
     /** Microphone for Live mode: "mic" (default — clean full-gain wideband mic, muted while model speaks) | "comm" (VoIP AEC). */
+    var isolateVoice: Boolean get() = bool("isolate_voice", true); set(v) = put("isolate_voice", v)
     var liveMicSource: String get() = str("live_mic_source", "mic"); set(v) = put("live_mic_source", v)
     var chatGptModel: String get() = str("chatgpt_model", ChatGptAuth.DEFAULT_MODEL); set(v) = put("chatgpt_model", v)
     /** The model list from the last sign-in or refresh, as JSON (see ChatGptModelInfo). */
@@ -107,6 +108,8 @@ class Prefs(context: Context) {
     var arabicWakeWord: Boolean get() = bool("arabic_wake_word", true); set(v) = put("arabic_wake_word", v)
     var lockedWakeStandby: Boolean get() = bool("locked_wake_standby", false); set(v) = put("locked_wake_standby", v)
     /** Explicit opt-in. Stop, permission loss, or leaving wake mode disables recovery. */
+    var buttonOnlyAssistant: Boolean get() = bool("button_only_assistant", false); set(v) = put("button_only_assistant", v)
+    var directWhatsAppSend: Boolean get() = bool("direct_whatsapp_send", false); set(v) = put("direct_whatsapp_send", v)
     var persistentWake: Boolean get() = bool("persistent_wake", false); set(v) = put("persistent_wake", v)
     var persistentWakeArmedAt: Long get() = long("persistent_wake_armed_at", 0L); set(v) = put("persistent_wake_armed_at", v)
     var wakeStopReason: String get() = str("wake_stop_reason", ""); set(v) = put("wake_stop_reason", v)
@@ -114,7 +117,7 @@ class Prefs(context: Context) {
     var languages: String get() = str("languages", "en-US,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
     var languageMode: String
-        get() = VoiceLanguages.normalize(sp.getString("language_mode", null) ?: if (Strings.deviceDefault() == Strings.LANG_AR) "auto" else null)
+        get() = VoiceLanguages.normalize(sp.getString("language_mode", null) ?: "auto")
         set(v) = put("language_mode", VoiceLanguages.normalize(v))
     val language get() = languageList.first()
     val languageList get() = languages.split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("en-US", "ar-JO") }

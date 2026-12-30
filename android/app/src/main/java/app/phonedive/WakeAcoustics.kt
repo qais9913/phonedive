@@ -17,9 +17,9 @@ internal object WakeAcoustics {
     private val dct = Array(DIM) { k -> FloatArray(FILTERS) { j -> cos(PI * (k + 1) * (j + .5) / FILTERS).toFloat() } }
 
     fun features(pcm: ShortArray): Array<FloatArray>? {
-        if (pcm.size < RATE * .28 || pcm.size > RATE * 3.1) return null
+        if (pcm.size < RATE * .18 || pcm.size > RATE * 3.1) return null
         val energy = sqrt(pcm.sumOf { it.toDouble() * it } / pcm.size)
-        if (energy < 100) return null
+        if (energy < 25) return null
         val n = 1 + (pcm.size - FRAME) / HOP
         val re = DoubleArray(FFT); val im = DoubleArray(FFT); val logs = FloatArray(FILTERS)
         val feats = Array(n) { index ->

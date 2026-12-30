@@ -32,3 +32,30 @@ Check the Settings diagnostic status and last acoustic match score after any
 failure. Test notification Stop and changing the default assistant as well as
 lock/unlock and interruption. Samsung may still stop apps; battery restrictions
 must be set by the owner. No physical-device validation is implied by unit tests.
+
+## 1.0.12: voice & private notes
+Wake enrollment now uses a preferred handset microphone when available, a level meter,
+adaptive low-volume speech detection, and replaces an inconsistent sample without
+discarding good samples. Existing trained words may be retrained. Continuous voice
+wake requires local microphone input and Android's visible mic indicator; button-only
+assistant mode stops recording at rest and invokes via standard Android assistant
+gesture. Neither mode bypasses system privacy indicators or lock-screen controls.
+
+Direct WhatsApp sending is separately opt-in and disables broad YOLO mode. If the
+owner explicitly dictates an exact recipient and text (e.g. "ابعت لسارة: جاهز"), the
+local gate must verify visible WhatsApp conversation header, exact message draft,
+and Send control before skipping a second confirmation, at most once per request.
+Named group replies additionally require a matching visible quoted sender. Ambiguous
+or unmatched targets and protected contexts retain confirmation.
+
+The private journal only stores explicit owner notes using Android Keystore AES-GCM
+in private app storage; no automatic transcript or screenshot collection. Read
+requests display notes locally and close the provider session before display.
+Gemini Live and OpenAI Realtime offer a transcript-checked journal tool; typed/local
+commands also work. Test on the physical phone before relying on a workflow.
+
+### 1.0.12 microphone isolation
+- The physical microphone is the only audio input; no Android playback capture is used. Voice isolation (on by default) enables device-supported echo and noise reduction and requests temporary audio ducking during active voice requests only, not during local wake standby. Media at high volume may still leak into the mic, and these filters are not a voice identity check. Disable isolation if the phone's audio hardware makes speech too quiet.
+- Arabic and English are supported by automatic voice language mode, with an explicit language selector if the user prefers. The local wake phrase is enrolled separately. Training and standby share the same capture path and show a meter plus microphone route/silenced diagnostics.
+- The camera is opened through Android's camera intent on request; no background camera capture is added. Screen visibility continues to require the appropriate user consent and an unlocked phone.
+- Private journal and wake preferences are excluded from cloud and device-transfer backups as well as legacy backups. Install future signed updates over the existing package; uninstalling deletes local notes/settings.

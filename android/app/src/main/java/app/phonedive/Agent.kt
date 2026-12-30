@@ -94,7 +94,10 @@ class Agent(private val svc: AgentService) {
         }
         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
         val onMicSleepCb: () -> Unit = {
-            if (prefs.micMode == "wake") main.post {
+            if (prefs.buttonOnlyAssistant) main.post {
+                if (svc.sessionOn && prefs.buttonOnlyAssistant) svc.endSession("button-only idle")
+            }
+            else if (prefs.micMode == "wake") main.post {
                 if (svc.sessionOn && prefs.micMode == "wake" && liveClient?.micStreaming != true) {
                     stopLive()
                     svc.armWakeIfEnabled()
@@ -335,6 +338,13 @@ class Agent(private val svc: AgentService) {
             if (handleQuickCommand(qc)) return
         }
 
+        // Explicit private notes are intercepted locally before forwarding typed requests.
+        JournalActions.execute(svc, trimmed)?.let { result ->
+            svc.voice.say(result)
+            enterFollowUpIfSmart()
+            return
+        }
+
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
         if ((prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime") &&
             (liveClient != null || startLiveIfSelected())) {
@@ -516,6 +526,7 @@ class Agent(private val svc: AgentService) {
 
     private fun enterFollowUpIfSmart() {
         if (liveClient != null) return
+        if (prefs.buttonOnlyAssistant) { svc.endSession("button-only idle"); return }
         if (prefs.micMode == "live" && svc.sessionOn) {
             if (!svc.voice.listening) svc.voice.start(oneShot = false)
             svc.overlay.state(AgentState.LISTENING)
@@ -1138,6 +1149,11 @@ class Agent(private val svc: AgentService) {
                     task.log += "confirm ${Observation.quote(what)} -> auto-approved (YOLO mode)"
                     return null
                 }
+                if (prefs.directWhatsAppSend && task.directSendGate.canSkipPrompt(
+                        task.added.lastOrNull() ?: task.text, task.added.size.toLong(), obs, what)) {
+                    task.log += "Explicit WhatsApp request and exact visible draft verified; send will be independently checked."
+                    return null
+                }
                 // Reversible installs/downloads never need a blocking confirmation.
                 if (Safety.isReversibleInstall(what)) {
                     log("auto-skipped confirmation for reversible install: $what")
@@ -1203,6 +1219,12 @@ class Agent(private val svc: AgentService) {
         var allowSensitive = prefs.yoloMode
         if (!prefs.yoloMode) {
             Safety.risk(cmd, obs, svc)?.let { label ->
+                if (prefs.directWhatsAppSend && task.directSendGate.allow(
+                        task.added.lastOrNull() ?: task.text, task.added.size.toLong(), obs, cmd)) {
+                    allowSensitive = true
+                    task.log += "Direct WhatsApp send: exact recipient and draft independently verified"
+                    return@let
+                }
                 val q = if (label.startsWith("!")) Prompt.confirmQuestion(svc, arabic, label.drop(1)) else Prompt.riskyTap(svc, arabic, label)
                 when (val outcome = confirmWithUser(q)) {
                     is ConfirmOutcome.APPROVED -> {
@@ -1366,6 +1388,7 @@ object Safety {
                     ?: svc.executor.target(cmd, obs)?.let { (x, y) -> obs.at(x, y) }
                 val name = element?.let { it.label.ifEmpty { it.node.viewIdResourceName ?: "" } }
                     ?: cmd.text.orEmpty()
+                if (DirectWhatsApp.isWhatsApp(obs.pkg) && DirectWhatsApp.isSendControl(element)) return "!" + res.getString(R.string.risk_send_message)
                 if (name.isEmpty()) return null
                 return if (risky.containsMatchIn(Words.norm(name)) || risky.containsMatchIn(name)) name else null
             }
