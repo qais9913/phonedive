@@ -1,0 +1,621 @@
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index e0a9ce7..a8bfc2a 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         applicationId = "app.phonedive"
+         minSdk = 30
+         targetSdk = 36
+-        versionCode = 10
+-        versionName = "1.0.8"
++        versionCode = 11
++        versionName = "1.0.9"
+         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
+         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
+diff --git a/android/app/src/main/java/app/phonedive/MainActivity.kt b/android/app/src/main/java/app/phonedive/MainActivity.kt
+index 5c57bf9..8a091bf 100644
+--- a/android/app/src/main/java/app/phonedive/MainActivity.kt
++++ b/android/app/src/main/java/app/phonedive/MainActivity.kt
+@@ -437,6 +437,17 @@ class MainActivity : Activity() {
+             refresh()
+         })
+         voiceCard.addView(mutedText(getString(R.string.hint_arabic_wake)), lp(bottom = 8))
++        voiceCard.addView(pillButton(getString(R.string.wake_train_title), accentBlue) {
++            WakeTrainingDialog.show(this) { refresh() }
++        }, lp(bottom = 8))
++        voiceCard.addView(switchRow(getString(R.string.auto_screen_on_wake), prefs.autoScreenOnWake && prefs.screenshotConsent) { on ->
++            if (!on) { prefs.autoScreenOnWake = false; refresh() }
++            else AlertDialog.Builder(this, dialogTheme).setTitle(R.string.auto_screen_on_wake)
++                .setMessage(R.string.auto_screen_on_wake_hint)
++                .setPositiveButton(R.string.btn_allow) { _, _ -> prefs.screenshotConsent = true; prefs.autoScreenOnWake = true; refresh() }
++                .setNegativeButton(android.R.string.cancel) { _, _ -> refresh() }.setOnCancelListener { refresh() }.show()
++        })
++        voiceCard.addView(mutedText(getString(R.string.auto_screen_on_wake_hint)), lp(bottom = 8))
+         voiceCard.addView(switchRow(getString(R.string.switch_locked_wake), prefs.lockedWakeStandby) {
+             prefs.lockedWakeStandby = it
+             AgentService.instance?.applySettings()
+@@ -683,7 +694,8 @@ class MainActivity : Activity() {
+         }
+ 
+     private fun launchSessionWithOptionalProjection(svc: AgentService, wantVoice: Boolean) {
+-        val wantProjection = ((prefs.provider == "skydive" && prefs.skydiveSignedIn) || prefs.fastScreenCapture) &&
++        val consentedWakeSnapshots = prefs.micMode == "wake" && prefs.autoScreenOnWake && prefs.screenshotConsent
++        val wantProjection = !consentedWakeSnapshots && ((prefs.provider == "skydive" && prefs.skydiveSignedIn) || prefs.fastScreenCapture) &&
+             !svc.projectionStream.isActive && svc.pendingProjectionIntent == null
+         if (wantProjection) {
+             val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+@@ -1881,6 +1893,7 @@ class MainActivity : Activity() {
+         optionalPermList.addView(accessRow(getString(R.string.allow_screens), prefs.screenshotConsent) {
+             if (prefs.screenshotConsent) {
+                 prefs.screenshotConsent = false
++                prefs.autoScreenOnWake = false
+                 AgentService.instance?.takeIf { it.sessionOn && prefs.provider == "skydive" }?.endSession("permission revoked")
+                 refresh()
+             } else {
+diff --git a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+index 6b62d0e..93103d3 100644
+--- a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
++++ b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+@@ -1,111 +1,57 @@
+ package app.phonedive
+ 
+ import android.content.Context
+-import android.content.Intent
+-import android.os.Build
+-import android.os.Bundle
+ import android.os.Handler
+ import android.os.Looper
+-import android.speech.RecognitionListener
+-import android.speech.RecognizerIntent
+-import android.speech.SpeechRecognizer
+ import android.widget.Toast
+ 
+-/** Keep the upstream offline Jarvis ONNX detector available as an explicit alternative. */
++/** Local trained wake phrase, with the original offline Jarvis detector as an explicit alternative. */
+ class WakeWord(context: Context, private val arabic: () -> Boolean, onWake: () -> Unit, onUnavailable: () -> Unit) {
+     private val jarvis = JarvisWakeWord(context, onWake)
+     private val malak = MalakWakeWord(context, onWake, onUnavailable)
+     val active get() = jarvis.active || malak.active
+-    fun start() {
+-        if (arabic()) { jarvis.stop(); malak.start() } else { malak.stop(); jarvis.start() }
+-    }
++    fun start() { if (arabic()) { jarvis.stop(); malak.start() } else { malak.stop(); jarvis.start() } }
+     fun stop() { malak.stop(); jarvis.stop() }
+     fun release() { malak.release(); jarvis.release() }
+-fun testPcmFile(path: String): String = jarvis.testPcmFile(path)
++    fun testPcmFile(path: String): String = jarvis.testPcmFile(path)
+ }
+ 
+ internal object MalakPhrase {
+     fun matches(text: String): Boolean {
+         val normalized = text.replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+-            .replace(Regex("[أإآٱ]"), "ا").replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+-            .trim()
++            .replace(Regex("[أإآٱ]"), "ا").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+         return normalized == "يا ملك" || normalized == "يا ابو ملك"
+     }
+ }
+ 
+-/** Uses Android's local-only recognizer. Never falls back to a remote recognizer.
+- *  Android's speech recognizer is not a dedicated always-on hotword engine; device/language availability and latency vary.
+- *  Wake-word recognition consumes short local recognition windows and accepts only a complete exact phrase.
+- */
++/** No OS language pack or cloud recognizer. Only local acoustic templates enrolled by the owner. */
+ internal class MalakWakeWord(private val context: Context, private val onWake: () -> Unit, private val onUnavailable: () -> Unit) {
+     private val main = Handler(Looper.getMainLooper())
+-    private var recognizer: SpeechRecognizer? = null
+-    @Volatile private var listening = false
++    private val capture = WakeAudioCapture()
++    @Volatile private var generation = 0L
+     @Volatile private var released = false
+-    private var generation = 0L
+-    private var failures = 0
+-    val active get() = listening
++    val active get() = capture.active
+ 
+-    fun start() = onMain {
+-        if (!released && !listening) {
+-            listening = true; failures = 0; generation++
+-            if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) fail()
+-            else begin(generation)
+-        }
+-    }
+-    fun stop() = onMain { stopInternal() }
+-    fun release() = onMain { released = true; stopInternal() }
+-    private fun onMain(action: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post { action() } }
+-    private fun stopInternal() {
+-        listening = false; generation++; main.removeCallbacksAndMessages(null)
+-        recognizer?.let { runCatching { it.cancel(); it.destroy() } }; recognizer = null
+-    }
+-    private fun fail() {
+-        stopInternal()
+-        Toast.makeText(context, Strings.of(context, Prefs(context)).getString(R.string.wake_ar_unavailable), Toast.LENGTH_LONG).show()
+-        onUnavailable()
+-    }
+-    private fun next(id: Long, wait: Long) {
+-        if (listening && id == generation) main.postDelayed({ if (listening && id == generation) begin(id) }, wait)
++    fun start() {
++        if (released || capture.active) return
++        val profile = WakeProfileStore.load(context)
++        val id = ++generation
++        if (profile == null) { main.post { if (!released && generation == id) unavailable() }; return }
++        capture.start(continuous = true, onSegment = { pcm ->
++            val match = WakeAcoustics.features(pcm)?.let { WakeAcoustics.matches(it, profile.samples, profile.threshold) } == true
++            if (match) {
++                main.post { if (!released && id == generation) { capture.stop(); onWake() } }
++                true
++            } else false
++        }, onFailure = { main.post { if (!released && id == generation) unavailable() } })
+     }
+-    private fun begin(id: Long) {
+-        if (!listening || released || id != generation || Build.VERSION.SDK_INT < 31) return
+-        recognizer?.let { runCatching { it.destroy() } }
+-        try {
+-            val sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+-            recognizer = sr
+-            sr.setRecognitionListener(object : RecognitionListener {
+-                override fun onReadyForSpeech(params: Bundle?) {}
+-                override fun onBeginningOfSpeech() {}
+-                override fun onRmsChanged(rmsdB: Float) {}
+-                override fun onBufferReceived(buffer: ByteArray?) {}
+-                override fun onEndOfSpeech() {}
+-                override fun onPartialResults(partialResults: Bundle?) {}
+-                override fun onEvent(eventType: Int, params: Bundle?) {}
+-                override fun onResults(results: Bundle?) {
+-                    if (!listening || id != generation || recognizer !== sr) return
+-                    failures = 0
+-                    val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+-                    if (MalakPhrase.matches(phrase)) { stopInternal(); onWake() }
+-                    else next(id, 250)
+-                }
+-                override fun onError(error: Int) {
+-                    if (!listening || id != generation || recognizer !== sr) return
+-                    when (error) {
+-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { failures = 0; next(id, 300) }
+-                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> fail()
+-                        else -> { failures++; if (failures >= 3) fail() else next(id, 1000L * failures) }
+-                    }
+-                }
+-            })
+-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-JO")
+-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+-            sr.startListening(intent)
+-        } catch (_: Exception) { failures++; if (failures >= 3) fail() else next(id, 1000L * failures) }
++    fun stop() { generation++; capture.stop() }
++    fun release() { released = true; stop() }
++    private fun unavailable() {
++        main.post {
++            if (released) return@post
++            Toast.makeText(context, Strings.of(context, Prefs(context)).getString(R.string.wake_ar_unavailable), Toast.LENGTH_LONG).show()
++            onUnavailable()
++        }
+     }
+ }
+diff --git a/android/app/src/main/java/app/phonedive/Prefs.kt b/android/app/src/main/java/app/phonedive/Prefs.kt
+index 458f8c8..e766045 100644
+--- a/android/app/src/main/java/app/phonedive/Prefs.kt
++++ b/android/app/src/main/java/app/phonedive/Prefs.kt
+@@ -155,6 +155,7 @@ class Prefs(context: Context) {
+     var restrictedStage: Int get() = sp.getInt("restricted_stage", 0); set(v) { sp.edit().putInt("restricted_stage", v).apply() }
+     var tapChecked: Boolean get() = bool("tap_checked", false); set(v) = put("tap_checked", v)
+     var finishedPractice: Boolean get() = bool("finished_practice", false); set(v) = put("finished_practice", v)
++    var autoScreenOnWake: Boolean get() = bool("auto_screen_on_wake", false); set(v) = put("auto_screen_on_wake", v)
+     var screenshotConsent: Boolean get() = bool("screenshot_consent", false); set(v) = put("screenshot_consent", v)
+     var dismissedShortcutTip: Boolean get() = bool("dismissed_shortcut_tip", false); set(v) = put("dismissed_shortcut_tip", v)
+     var dismissedBatteryTip: Boolean get() = bool("dismissed_battery_tip", false); set(v) = put("dismissed_battery_tip", v)
+diff --git a/android/app/src/main/java/app/phonedive/WakeAcoustics.kt b/android/app/src/main/java/app/phonedive/WakeAcoustics.kt
+new file mode 100644
+index 0000000..e17e459
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/WakeAcoustics.kt
+@@ -0,0 +1,101 @@
++package app.phonedive
++
++import kotlin.math.*
++
++/** Small offline acoustic template matcher. Not speaker authentication or speech-to-text. */
++internal object WakeAcoustics {
++    const val RATE = 16000
++    private const val FRAME = 400
++    private const val HOP = 160
++    private const val FFT = 512
++    private const val FILTERS = 24
++    const val DIM = 12
++    private val window = FloatArray(FRAME) { (0.5 - 0.5 * cos(2.0 * PI * it / (FRAME - 1))).toFloat() }
++    private fun mel(hz: Double) = 2595.0 * log10(1.0 + hz / 700.0)
++    private fun hz(mel: Double) = 700.0 * (10.0.pow(mel / 2595.0) - 1.0)
++    private val bins = IntArray(FILTERS + 2) { ((FFT + 1) * hz(mel(100.0) + (mel(7600.0) - mel(100.0)) * it / (FILTERS + 1)) / RATE).toInt().coerceIn(1, FFT / 2) }
++    private val dct = Array(DIM) { k -> FloatArray(FILTERS) { j -> cos(PI * (k + 1) * (j + .5) / FILTERS).toFloat() } }
++
++    fun features(pcm: ShortArray): Array<FloatArray>? {
++        if (pcm.size < RATE * .28 || pcm.size > RATE * 3.1) return null
++        val energy = sqrt(pcm.sumOf { it.toDouble() * it } / pcm.size)
++        if (energy < 100) return null
++        val n = 1 + (pcm.size - FRAME) / HOP
++        val re = DoubleArray(FFT); val im = DoubleArray(FFT); val logs = FloatArray(FILTERS)
++        val feats = Array(n) { index ->
++            re.fill(0.0); im.fill(0.0); val off = index * HOP
++            for (i in 0 until FRAME) {
++                val previous = if (off + i > 0) pcm[off + i - 1].toDouble() else 0.0
++                re[i] = (pcm[off + i] - .97 * previous) * window[i]
++            }
++            fft(re, im)
++            for (j in 0 until FILTERS) {
++                val l = bins[j]; val m = bins[j+1]; val r = bins[j+2]
++                var sum = 0.0
++                for (k in l..r) {
++                    val weight = if (k <= m) (k-l).toDouble() / (m-l).coerceAtLeast(1) else (r-k).toDouble() / (r-m).coerceAtLeast(1)
++                    sum += (re[k]*re[k] + im[k]*im[k]) * weight
++                }
++                logs[j] = ln(sum.coerceAtLeast(1.0)).toFloat()
++            }
++            FloatArray(DIM) { k -> (0 until FILTERS).sumOf { j -> (logs[j] * dct[k][j]).toDouble() }.toFloat() }
++        }
++        // Remove channel / loudness bias per utterance without retaining speech audio.
++        for (k in 0 until DIM) {
++            val mean = feats.sumOf { it[k].toDouble() } / n
++            val std = sqrt(feats.sumOf { (it[k] - mean).pow(2) } / n).coerceAtLeast(.6)
++            for (row in feats) row[k] = ((row[k]-mean)/std).toFloat()
++        }
++        // Downsample by 2, preserving temporal movement while keeping DTW inexpensive.
++        return Array((n+1)/2) { i -> feats[i*2] }
++    }
++    private fun fft(re: DoubleArray, im: DoubleArray) {
++        var j = 0
++        for (i in 1 until FFT) {
++            var bit = FFT shr 1
++            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
++            j = j xor bit
++            if (i < j) { val rr = re[i]; re[i] = re[j]; re[j] = rr; val ii = im[i]; im[i] = im[j]; im[j] = ii }
++        }
++        var len = 2
++        while (len <= FFT) {
++            val a = -2 * PI / len; val wr = cos(a); val wi = sin(a)
++            for (i in 0 until FFT step len) {
++                var u = 1.0; var v = 0.0
++                for (k in 0 until len/2) {
++                    val x = i+k; val y = x+len/2
++                    val tr = re[y]*u - im[y]*v; val ti = re[y]*v + im[y]*u
++                    re[y] = re[x]-tr; im[y] = im[x]-ti; re[x] += tr; im[x] += ti
++                    val nu = u*wr-v*wi; v = u*wi+v*wr; u = nu
++                }
++            }
++            len *= 2
++        }
++    }
++    fun distance(a: Array<FloatArray>, b: Array<FloatArray>): Double {
++        if (a.isEmpty() || b.isEmpty() || a.size.toDouble()/b.size !in .63..1.59) return Double.POSITIVE_INFINITY
++        // Constrained time warping prevents a short incidental word matching a longer phrase.
++        var prev = DoubleArray(b.size+1) { Double.POSITIVE_INFINITY }; prev[0] = 0.0
++        for (i in 1..a.size) {
++            val cur = DoubleArray(b.size+1) { Double.POSITIVE_INFINITY }
++            val center = (i.toDouble()*b.size/a.size).roundToInt()
++            val band = (max(a.size,b.size)*.24).roundToInt().coerceAtLeast(5)
++            for (j in max(1,center-band)..min(b.size,center+band)) {
++                var ab = 0.0; var aa = 0.0; var bb = 0.0
++                for (k in 0 until DIM) { val x=a[i-1][k].toDouble(); val y=b[j-1][k].toDouble(); ab+=x*y; aa+=x*x; bb+=y*y }
++                val d = if (aa*bb < 1e-9) 1.0 else (1.0-ab/sqrt(aa*bb)).coerceIn(0.0,2.0)
++                cur[j] = d + min(prev[j-1], min(prev[j]+.12, cur[j-1]+.12))
++            }
++            prev = cur
++        }
++        return prev[b.size]/max(a.size,b.size)
++    }
++    fun calibration(samples: List<Array<FloatArray>>): Double? {
++        if (samples.size != 3) return null
++        val pairs = listOf(distance(samples[0],samples[1]),distance(samples[0],samples[2]),distance(samples[1],samples[2])).sorted()
++        if (!pairs[2].isFinite() || pairs[2] > .56) return null
++        return (pairs[1]*1.55+.045).coerceIn(.22,.48)
++    }
++    fun matches(v: Array<FloatArray>, samples: List<Array<FloatArray>>, threshold: Double): Boolean =
++        samples.size == 3 && samples.count { distance(v,it) <= threshold } >= 2
++}
+diff --git a/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt b/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
+new file mode 100644
+index 0000000..e779556
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
+@@ -0,0 +1,73 @@
++package app.phonedive
++
++import android.annotation.SuppressLint
++import android.media.AudioFormat
++import android.media.AudioRecord
++import android.media.MediaRecorder
++import android.os.SystemClock
++import kotlin.math.*
++
++/** Captures short speech segments locally. No raw audio is stored or uploaded. */
++internal class WakeAudioCapture {
++    @Volatile private var running = false
++    @Volatile private var record: AudioRecord? = null
++    private var thread: Thread? = null
++    val active get() = running
++
++    @Synchronized fun start(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
++        if (running) return
++        running = true
++        thread = Thread({ capture(continuous, onSegment, onFailure) }, "Malak-local-wake").apply { start() }
++    }
++    @Synchronized fun stop() {
++        running = false
++        runCatching { record?.stop() }
++        val worker = thread
++        if (worker != null && worker !== Thread.currentThread()) runCatching { worker.join(700) }
++        thread = null
++    }
++    @SuppressLint("MissingPermission")
++    private fun capture(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
++        var local: AudioRecord? = null
++        var failed = false
++        try {
++            val rate=WakeAcoustics.RATE; val block=320
++            val minimum=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
++            require(minimum>0)
++            val rec=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(minimum,block*12))
++            local=rec; record=rec
++            require(rec.state==AudioRecord.STATE_INITIALIZED)
++            if (!running) return
++            rec.startRecording(); require(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING)
++            val start=SystemClock.elapsedRealtime(); val frame=ShortArray(block); val prefix=ArrayDeque<ShortArray>()
++            val segment=ArrayList<ShortArray>(); var noise=75.0; var voice=false; var quiet=0; var voiced=0; var onset=0
++            while (running) {
++                if (!continuous && SystemClock.elapsedRealtime()-start>9000) { failed=true; break }
++                var count=0
++                while (running && count<block) { val n=rec.read(frame,count,block-count); if(n<=0) break; count+=n }
++                if (!running) break
++                if (count != block) { failed=true; break }
++                val rms=sqrt(frame.sumOf { it.toDouble()*it }/block)
++                val speech=rms>max(145.0,noise*2.6)
++                if (!voice) {
++                    prefix.addLast(frame.copyOf()); while(prefix.size>5) prefix.removeFirst()
++                    if (speech) onset++ else { onset=0; noise=(noise*.96+rms*.04).coerceIn(35.0,1000.0) }
++                    if(onset>=2) { voice=true; segment.addAll(prefix); prefix.clear(); quiet=0; voiced=2 }
++                } else {
++                    segment.add(frame.copyOf())
++                    if(speech){quiet=0;voiced++} else quiet++
++                    if(quiet>=12 || segment.size>=150) {
++                        val ended=quiet>=12; val take=(segment.size-quiet+2).coerceIn(0,segment.size)
++                        if(ended && voiced>=12 && take>=16 && take<=143) {
++                            val pcm=ShortArray(take*block)
++                            for(i in 0 until take) segment[i].copyInto(pcm,i*block)
++                            if(onSegment(pcm) || !continuous) break
++                        } else if(!continuous) { failed=true; break }
++                        segment.clear(); prefix.clear(); voice=false; onset=0; quiet=0; voiced=0
++                    }
++                }
++            }
++        } catch (_: Exception) { failed=running }
++        finally { runCatching { local?.stop() }; runCatching { local?.release() }; if(record===local) record=null; val notify=failed&&running; running=false; if(notify) onFailure() }
++    }
++}
+diff --git a/android/app/src/main/java/app/phonedive/WakeProfileStore.kt b/android/app/src/main/java/app/phonedive/WakeProfileStore.kt
+new file mode 100644
+index 0000000..e941366
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/WakeProfileStore.kt
+@@ -0,0 +1,28 @@
++package app.phonedive
++
++import android.content.Context
++import android.util.AtomicFile
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.File
++
++internal data class WakeProfile(val phrase: String, val samples: List<Array<FloatArray>>, val threshold: Double)
++internal object WakeProfileStore {
++    private fun file(context: Context) = AtomicFile(File(context.filesDir,"wake-profile-v2.json"))
++    fun load(context: Context): WakeProfile? = runCatching {
++        val obj=JSONObject(String(file(context).readFully(), Charsets.UTF_8)); val arr=obj.getJSONArray("samples")
++        if(arr.length()!=3) return null
++        val templates=(0 until arr.length()).map { i -> val sample=arr.getJSONArray(i); require(sample.length() in 12..150); Array(sample.length()){j->val frame=sample.getJSONArray(j); require(frame.length()==WakeAcoustics.DIM); FloatArray(frame.length()){k->frame.getDouble(k).toFloat().also{require(it.isFinite())}}} }
++        val threshold=obj.getDouble("threshold"); require(threshold in 0.22..0.48)
++        WakeProfile(obj.getString("phrase"),templates,threshold)
++    }.getOrNull()
++    fun save(context:Context,profile:WakeProfile):Boolean {
++        val data=JSONObject().put("phrase",profile.phrase).put("threshold",profile.threshold).put("samples",JSONArray().apply{
++            profile.samples.forEach{sample->put(JSONArray().apply{sample.forEach{frame->put(JSONArray().apply{frame.forEach{put(it.toDouble())}})}})}
++        }).toString().toByteArray(Charsets.UTF_8)
++        val f=file(context)
++        val out=runCatching{f.startWrite()}.getOrNull()?:return false
++        return try{out.write(data);f.finishWrite(out);true}catch(_:Exception){f.failWrite(out);false}
++    }
++    fun clear(context: Context) { file(context).delete() }
++}
+diff --git a/android/app/src/main/java/app/phonedive/WakeTrainingDialog.kt b/android/app/src/main/java/app/phonedive/WakeTrainingDialog.kt
+new file mode 100644
+index 0000000..0c2c0c7
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/WakeTrainingDialog.kt
+@@ -0,0 +1,74 @@
++package app.phonedive
++
++import android.Manifest
++import android.app.Activity
++import android.app.AlertDialog
++import android.content.Context
++import android.content.pm.PackageManager
++import android.graphics.Color
++import android.os.Handler
++import android.os.Looper
++import android.view.View
++import android.view.inputmethod.InputMethodManager
++import android.widget.*
++
++/** Explicit enrollment UI. Records three examples, stores only normalized acoustic features on device. */
++internal object WakeTrainingDialog {
++    fun show(activity: Activity, onSaved: () -> Unit) {
++        if(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
++            Toast.makeText(activity,R.string.voice_mic_missing,Toast.LENGTH_LONG).show();return
++        }
++        AgentService.instance?.endSession("wake training")
++        val existing=WakeProfileStore.load(activity)
++        val main=Handler(Looper.getMainLooper());val capture=WakeAudioCapture();val samples=mutableListOf<Array<FloatArray>>()
++        val d=activity.resources.displayMetrics.density; fun px(v:Int)=(v*d).toInt()
++        val content=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL;setPadding(px(22),px(10),px(22),px(8))}
++        val input=EditText(activity).apply{setSingleLine();setText(existing?.phrase ?: "يا ملك");hint=activity.getString(R.string.wake_train_phrase);setTextColor(DivePalette.INK);setHintTextColor(DivePalette.MUTED);background=diveFieldDrawable(d);setPadding(px(14),px(12),px(14),px(12))}
++        val note=TextView(activity).apply{text=activity.getString(R.string.wake_train_intro);textSize=14f;setTextColor(DivePalette.DETAIL);setPadding(0,px(12),0,px(10))}
++        val status=TextView(activity).apply{text=activity.getString(R.string.wake_train_count,0);textSize=15f;setTextColor(DivePalette.INK)}
++        val record=Button(activity).apply{text=activity.getString(R.string.wake_train_record);isAllCaps=false;setTextColor(Color.WHITE);background=diveGradientPill(d,DivePalette.SKY_START,DivePalette.SKY_DEEP)}
++        content.addView(input);content.addView(note);content.addView(status);content.addView(record,LinearLayout.LayoutParams(-1,-2).apply{topMargin=px(10)})
++        val dialog=AlertDialog.Builder(activity,android.R.style.Theme_DeviceDefault_Dialog_Alert)
++            .setTitle(R.string.wake_train_title).setView(content).setNegativeButton(android.R.string.cancel,null)
++            .setNeutralButton(R.string.wake_train_reset,null).setPositiveButton(R.string.wake_train_save,null).create()
++        var closed=false
++        dialog.setOnDismissListener{closed=true;capture.stop();main.removeCallbacksAndMessages(null)}
++        dialog.setOnShowListener {
++            val save=dialog.getButton(AlertDialog.BUTTON_POSITIVE);save.isEnabled=false
++            val reset=dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
++            fun resetNew(){capture.stop();samples.clear();input.isEnabled=true;status.text=activity.getString(R.string.wake_train_count,0);save.isEnabled=false;record.isEnabled=true}
++            reset.setOnClickListener{resetNew()}
++            record.setOnClickListener {
++                val text=input.text.toString().trim()
++                if(text.length !in 2..48){input.error=activity.getString(R.string.wake_train_phrase);return@setOnClickListener}
++                if(samples.size>=3||capture.active)return@setOnClickListener
++                input.isEnabled=false;record.isEnabled=false;save.isEnabled=false;reset.isEnabled=false
++                activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
++                status.text=activity.getString(R.string.wake_train_speak)
++                capture.start(continuous=false,onSegment={pcm->
++                    val feature=WakeAcoustics.features(pcm)
++                    main.post {
++                        if(closed)return@post
++                        capture.stop();reset.isEnabled=true
++                        if(feature==null){status.text=activity.getString(R.string.wake_train_retry);record.isEnabled=true}
++                        else {
++                            samples.add(feature);status.text=activity.getString(R.string.wake_train_count,samples.size)
++                            if(samples.size==3){
++                                val good=WakeAcoustics.calibration(samples)
++                                if(good==null){status.text=activity.getString(R.string.wake_train_inconsistent);save.isEnabled=false;record.isEnabled=false}
++                                else {status.text=activity.getString(R.string.wake_train_ready);save.isEnabled=true;record.isEnabled=false}
++                            }else record.isEnabled=true
++                        }
++                    };true
++                },onFailure={main.post{if(!closed){reset.isEnabled=true;record.isEnabled=true;status.text=activity.getString(R.string.wake_train_retry)}}})
++            }
++            save.setOnClickListener{
++                val threshold=WakeAcoustics.calibration(samples)?:return@setOnClickListener
++                val profile=WakeProfile(input.text.toString().trim(),samples.toList(),threshold)
++                if(WakeProfileStore.save(activity,profile)){Prefs(activity).arabicWakeWord=true;dialog.dismiss();onSaved()}
++                else status.text=activity.getString(R.string.wake_train_retry)
++            }
++        }
++        dialog.show()
++    }
++}
+diff --git a/android/app/src/main/res/values-ar/strings.xml b/android/app/src/main/res/values-ar/strings.xml
+index 95d089c..51d9ff7 100644
+--- a/android/app/src/main/res/values-ar/strings.xml
++++ b/android/app/src/main/res/values-ar/strings.xml
+@@ -194,7 +194,7 @@
+     <string name="mic_live_full">استماع مستمر</string>
+     <string name="mic_type">كتابة</string>
+     <string name="mic_type_full">كتابة فقط</string>
+-    <string name="mic_hint_wake">نداء محلي: يا ملك أو يا أبو ملك، أو Hey Jarvis</string>
++    <string name="mic_hint_wake">كلمة النداء المدرّبة محليًا أو Hey Jarvis</string>
+     <string name="mic_hint_live">استماع مستمر مع عزل الضوضاء</string>
+     <string name="mic_hint_type">الميكروفون مكتوم · اضغط الكرة للكتابة</string>
+     <string name="mic_hint_smart">الميكروفون متوقف عند الراحة · اضغط الكرة أو استمر بزر خفض الصوت</string>
+@@ -431,7 +431,7 @@
+     <string name="mic_smart_name">اضغط للتحدث</string>
+     <string name="mic_live_about">تحدّث في أي وقت. يبقى مَلَك مستمعًا.</string>
+     <string name="mic_smart_about">اضغط الكرة أو استمر بالضغط على خفض الصوت للتحدث.</string>
+-    <string name="mic_wake_about">قل «يا ملك» أو «يا أبو ملك». عطّل النداء العربي لاستخدام Hey Jarvis.</string>
++    <string name="mic_wake_about">درّب كلمة النداء التي تختارها من الإعدادات، أو استخدم Hey Jarvis.</string>
+     <string name="mic_type_about">يبقى الميكروفون متوقفًا.</string>
+     <string name="confirm_ask">اسألني أولًا</string>
+     <string name="confirm_ask_about">توافق على الإجراءات الحساسة قبل تنفيذها.</string>
+@@ -450,7 +450,20 @@
+     <string name="notif_standby_title">انتظار كلمة النداء محليًا</string>
+     <string name="notif_standby_text">استماع محلي لكلمة النداء المختارة دون مشاركة الشاشة. اضغط إنهاء للإيقاف.</string>
+     <string name="notif_standby_unlock">تم سماع النداء. افتح قفل هاتفك للمتابعة.</string>
+-    <string name="switch_arabic_wake">النداء بالعربية</string>
+-    <string name="hint_arabic_wake">يستخدم التعرف العربي المحلي في الهاتف. يحتاج دعم اللغة العربية دون إنترنت. عطّله لاستخدام Hey Jarvis الأصلي.</string>
+-    <string name="wake_ar_unavailable">التعرف العربي المحلي غير متاح. نزّل دعم العربية دون إنترنت، أو استخدم Hey Jarvis أو اضغط للتحدث.</string>
++    <string name="switch_arabic_wake">كلمة النداء الخاصة</string>
++    <string name="hint_arabic_wake">درّب أي كلمة بثلاث تسجيلات. يعمل محليًا دون حزم اللغة. عطّله لاستخدام Hey Jarvis.</string>
++    <string name="wake_ar_unavailable">درّب كلمة النداء من الإعدادات أولًا، أو استخدم Hey Jarvis أو اضغط للتحدث.</string>
++    <string name="wake_train_title">تدريب كلمة النداء</string>
++    <string name="wake_train_phrase">كلمة النداء التي تختارها</string>
++    <string name="wake_train_intro">اكتب أي نداء وسجله ثلاث مرات في مكان هادئ. اضغط تسجيل وانطق النداء فقط. تبقى الخصائص الصوتية على الهاتف ولا يتم حفظ الصوت الخام.</string>
++    <string name="wake_train_count">العينات: %1$d / 3</string>
++    <string name="wake_train_record">تسجيل عينة</string>
++    <string name="wake_train_speak">انطق كلمة النداء الآن ثم اسكت.</string>
++    <string name="wake_train_retry">لم يتم التقاط نداء واضح. جرّب مرة أخرى في مكان هادئ.</string>
++    <string name="wake_train_inconsistent">العينات مختلفة كثيرًا. أعد التدريب وانطق نفس النداء ثلاث مرات.</string>
++    <string name="wake_train_ready">تم قبول العينات. احفظها وشغّل وضع كلمة النداء مجددًا.</string>
++    <string name="wake_train_save">حفظ النداء</string>
++    <string name="wake_train_reset">إعادة العينات</string>
++    <string name="auto_screen_on_wake">رؤية الشاشة تلقائيًا بعد النداء</string>
++    <string name="auto_screen_on_wake_hint">بعد موافقتك، يمكن للمساعد المختار استلام لقطات الشاشة عند النداء والهاتف مفتوح. يتوقف إرسالها عند القفل. قد تتطلب المشاركة المباشرة للفيديو موافقة أندرويد.</string>
+ </resources>
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index da7443f..7017872 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -194,7 +194,7 @@
+     <string name="mic_live_full">Hands-Free</string>
+     <string name="mic_type">Type</string>
+     <string name="mic_type_full">Type Only</string>
+-    <string name="mic_hint_wake">Local recognition: Ya Malak / Ya Abu Malak (Arabic) or Hey Jarvis</string>
++    <string name="mic_hint_wake">Offline trained phrase or original Hey Jarvis</string>
+     <string name="mic_hint_live">Always listening with noise gate</string>
+     <string name="mic_hint_type">Mic muted · tap orb to type</string>
+     <string name="mic_hint_smart">Mic off at rest · tap orb or hold Vol−</string>
+@@ -431,7 +431,7 @@
+     <string name="mic_smart_name">Tap to talk</string>
+     <string name="mic_live_about">Talk any time. مَلَك keeps listening.</string>
+     <string name="mic_smart_about">Tap the orb or hold Volume down to talk.</string>
+-    <string name="mic_wake_about">Say Ya Malak or Ya Abu Malak. Turn Arabic wake off for Hey Jarvis.</string>
++    <string name="mic_wake_about">Train a personal phrase in Settings, or use Hey Jarvis.</string>
+     <string name="mic_type_about">The microphone stays off.</string>
+     <string name="confirm_ask">Ask first</string>
+     <string name="confirm_ask_about">You approve sensitive actions before they run.</string>
+@@ -450,7 +450,20 @@
+     <string name="notif_standby_title">Local wake word standby</string>
+     <string name="notif_standby_text">Listening locally for the selected wake word. No screen sharing. Tap End to stop.</string>
+     <string name="notif_standby_unlock">Wake word heard. Unlock your phone to continue.</string>
+-    <string name="switch_arabic_wake">Arabic wake phrase</string>
+-    <string name="hint_arabic_wake">Uses the phone’s on-device Arabic speech recognizer. Requires supported offline Arabic recognition. Disable for the original Hey Jarvis model.</string>
+-    <string name="wake_ar_unavailable">Offline Arabic recognition is unavailable. Install a supported local Arabic voice model, or use Hey Jarvis or tap to talk.</string>
++    <string name="switch_arabic_wake">Custom trained wake phrase</string>
++    <string name="hint_arabic_wake">Train any phrase with three recordings. Works locally without an Android language pack. Turn off to use Hey Jarvis.</string>
++    <string name="wake_ar_unavailable">Train your wake phrase in Settings first, or use Hey Jarvis or tap to talk.</string>
++    <string name="wake_train_title">Train wake phrase</string>
++    <string name="wake_train_phrase">Your wake phrase</string>
++    <string name="wake_train_intro">Enter any phrase, then record it three times in a quiet place. Press Record and speak only that phrase. Acoustic features stay on this phone; no raw audio is saved.</string>
++    <string name="wake_train_count">Samples: %1$d / 3</string>
++    <string name="wake_train_record">Record a sample</string>
++    <string name="wake_train_speak">Say your phrase now, then pause.</string>
++    <string name="wake_train_retry">No clear phrase. Try again in a quiet place.</string>
++    <string name="wake_train_inconsistent">The samples differ too much. Reset and repeat the same phrase three times.</string>
++    <string name="wake_train_ready">Samples accepted. Save and start wake mode again.</string>
++    <string name="wake_train_save">Save phrase</string>
++    <string name="wake_train_reset">Reset samples</string>
++    <string name="auto_screen_on_wake">Automatic screen snapshots after wake</string>
++    <string name="auto_screen_on_wake_hint">When explicitly enabled, the selected assistant may receive accessibility screenshots after a wake request while the phone is unlocked. Screen sharing stops at lock. Live video may still require Android consent.</string>
+ </resources>
+diff --git a/android/app/src/test/java/app/phonedive/WakeAcousticsTest.kt b/android/app/src/test/java/app/phonedive/WakeAcousticsTest.kt
+new file mode 100644
+index 0000000..25260c1
+--- /dev/null
++++ b/android/app/src/test/java/app/phonedive/WakeAcousticsTest.kt
+@@ -0,0 +1,12 @@
++package app.phonedive
++import org.junit.Assert.*
++import org.junit.Test
++import kotlin.math.*
++class WakeAcousticsTest {
++    private fun template(n:Int, reverse:Boolean=false) = Array(n){i->FloatArray(WakeAcoustics.DIM){j->sin((if(reverse)n-i else i)*.29+j*.48).toFloat()}}
++    @Test fun samePhraseDistanceIsSmall(){val a=template(40);assertEquals(0.0,WakeAcoustics.distance(a,a),1e-6)}
++    @Test fun refusesShortIncidentalSound(){assertTrue(WakeAcoustics.distance(template(12),template(40)).isInfinite())}
++    @Test fun needsTwoTemplates(){val a=template(40);val c=template(12);assertTrue(WakeAcoustics.matches(a,listOf(a,a,c),.22));assertFalse(WakeAcoustics.matches(a,listOf(a,c,c),.22))}
++    @Test fun rejectsSilence(){assertNull(WakeAcoustics.features(ShortArray(16000)))}
++    @Test fun validatesEnrollment(){val a=template(40);assertNotNull(WakeAcoustics.calibration(listOf(a,a,a)));assertNull(WakeAcoustics.calibration(listOf(a,a,template(12))))}
++}
