@@ -43,15 +43,17 @@ internal class MalakWakeWord(private val context: Context, private val onWake: (
                 main.post { if (!released && id == generation) { capture.stop(); onWake() } }
                 true
             } else false
-        }, onFailure = { main.post { if (!released && id == generation) unavailable() } })
+        }, onFailure = {
+            // Temporary microphone contention/silencing is recoverable. The service watchdog
+            // will restart this detector as soon as it is safe to do so.
+            L.w("MalakWakeWord", "Local wake audio interrupted; waiting for rearm")
+        })
     }
     fun stop() { generation++; capture.stop() }
     fun release() { released = true; stop() }
     private fun unavailable() {
-        main.post {
-            if (released) return@post
-            Toast.makeText(context, Strings.of(context, Prefs(context)).getString(R.string.wake_ar_unavailable), Toast.LENGTH_LONG).show()
-            onUnavailable()
-        }
+        if (released) return
+        Toast.makeText(context, Strings.of(context, Prefs(context)).getString(R.string.wake_ar_unavailable), Toast.LENGTH_LONG).show()
+        onUnavailable()
     }
 }

@@ -9,25 +9,35 @@ import kotlin.math.*
 
 /** Captures short speech segments locally. No raw audio is stored or uploaded. */
 internal class WakeAudioCapture {
-    @Volatile private var running = false
-    @Volatile private var record: AudioRecord? = null
-    private var thread: Thread? = null
-    val active get() = running
+    private class Run {
+        @Volatile var running = true
+        @Volatile var record: AudioRecord? = null
+        lateinit var worker: Thread
+    }
+    @Volatile private var current: Run? = null
+    val active get() = current?.running == true
 
     @Synchronized fun start(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
-        if (running) return
-        running = true
-        thread = Thread({ capture(continuous, onSegment, onFailure) }, "Malak-local-wake").apply { start() }
+        val previous = current
+        if (previous?.running == true) return
+        // A stopped worker must finish releasing its recorder before a replacement can acquire it.
+        if (previous != null && previous.worker.isAlive) {
+            runCatching { previous.worker.join(800) }
+            if (previous.worker.isAlive) { onFailure(); return }
+        }
+        val run = Run()
+        run.worker = Thread({ capture(run, continuous, onSegment, onFailure) }, "Malak-local-wake")
+        current = run
+        run.worker.start()
     }
     @Synchronized fun stop() {
-        running = false
-        runCatching { record?.stop() }
-        val worker = thread
-        if (worker != null && worker !== Thread.currentThread()) runCatching { worker.join(700) }
-        thread = null
+        val run = current ?: return
+        run.running = false
+        runCatching { run.record?.stop() }
+        if (run.worker !== Thread.currentThread()) runCatching { run.worker.join(800) }
     }
     @SuppressLint("MissingPermission")
-    private fun capture(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
+    private fun capture(run: Run, continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit) {
         var local: AudioRecord? = null
         var failed = false
         try {
@@ -35,19 +45,23 @@ internal class WakeAudioCapture {
             val minimum=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
             require(minimum>0)
             val rec=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,max(minimum,block*12))
-            local=rec; record=rec
+            local=rec; run.record=rec
             require(rec.state==AudioRecord.STATE_INITIALIZED)
-            if (!running) return
+            if (!run.running) return
             rec.startRecording(); require(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING)
             val start=SystemClock.elapsedRealtime(); val frame=ShortArray(block); val prefix=ArrayDeque<ShortArray>()
-            val segment=ArrayList<ShortArray>(); var noise=75.0; var voice=false; var quiet=0; var voiced=0; var onset=0
-            while (running) {
+            val segment=ArrayList<ShortArray>(); var noise=75.0; var voice=false; var quiet=0; var voiced=0; var onset=0; var zeroFrames=0
+            while (run.running) {
                 if (!continuous && SystemClock.elapsedRealtime()-start>9000) { failed=true; break }
                 var count=0
-                while (running && count<block) { val n=rec.read(frame,count,block-count); if(n<=0) break; count+=n }
-                if (!running) break
+                while (run.running && count<block) { val n=rec.read(frame,count,block-count); if(n<=0) break; count+=n }
+                if (!run.running) break
                 if (count != block) { failed=true; break }
                 val rms=sqrt(frame.sumOf { it.toDouble()*it }/block)
+                // Android or another recorder can silence a technically active AudioRecord.
+                // Restart capture on sustained exact-zero frames, not normal quiet audio.
+                zeroFrames = if (rms == 0.0) zeroFrames + 1 else 0
+                if (continuous && zeroFrames >= 200) { failed=true; break }
                 val speech=rms>max(145.0,noise*2.6)
                 if (!voice) {
                     prefix.addLast(frame.copyOf()); while(prefix.size>5) prefix.removeFirst()
@@ -67,7 +81,13 @@ internal class WakeAudioCapture {
                     }
                 }
             }
-        } catch (_: Exception) { failed=running }
-        finally { runCatching { local?.stop() }; runCatching { local?.release() }; if(record===local) record=null; val notify=failed&&running; running=false; if(notify) onFailure() }
+        } catch (_: Exception) { failed=run.running }
+        finally {
+            runCatching { local?.stop() }; runCatching { local?.release() }
+            run.record = null
+            val notify = failed && run.running && current === run
+            run.running = false
+            if (notify) onFailure()
+        }
     }
 }

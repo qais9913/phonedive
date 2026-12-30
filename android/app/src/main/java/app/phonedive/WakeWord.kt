@@ -44,11 +44,12 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
     @Volatile private var running = false
     @Volatile private var released = false
     private var worker: Thread? = null
+    @Volatile private var runningRecord: AudioRecord? = null
+    @Volatile private var generation = 0L
     private var lastTriggerAt = 0L
 
     val active get() = running
 
-    @Synchronized
     private fun ensureModelsLoaded(): Boolean {
         if (kwSession != null) return true
         return runCatching {
@@ -81,9 +82,10 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
 
     @Synchronized
     fun start() {
-        if (running || released) return
+        if (running || released || worker?.isAlive == true) return
+        val id = ++generation
         running = true
-        worker = Thread({ loop() }, "PhoneDive-WakeWord").apply {
+        worker = Thread({ loop(id) }, "PhoneDive-WakeWord").apply {
             priority = Thread.NORM_PRIORITY
             start()
         }
@@ -91,13 +93,12 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
 
     @Synchronized
     fun stop() {
-        if (!running) return
+        generation++
         running = false
+        runCatching { runningRecord?.stop() }
         val t = worker
-        worker = null
-        if (t != null && t !== Thread.currentThread()) {
-            runCatching { t.join(450) }
-        }
+        if (t != null && t !== Thread.currentThread()) runCatching { t.join(600) }
+        if (t?.isAlive != true) worker = null
     }
 
     @Synchronized
@@ -153,8 +154,13 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
     }
 
     @SuppressLint("MissingPermission")
-    private fun loop() {
-        if (!ensureModelsLoaded()) { running = false; return }
+    private fun loop(id: Long) {
+        try { captureLoop(id) } finally { if (id == generation) running = false }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun captureLoop(id: Long) {
+        if (!ensureModelsLoaded()) return
         val rate = 16000
         val step = 1280 // 80ms
         val overlap = 480 // 3 * 160
@@ -162,7 +168,7 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
         var rec: AudioRecord? = null
         // Retry briefly in case SpeechRecognizer is still releasing the mic HAL right after a task/cancel.
         for (attempt in 0 until 4) {
-            if (!running || released) return
+            if (!running || released || generation != id) return
             val candidate = runCatching {
                 AudioRecord(
                     MediaRecorder.AudioSource.MIC,
@@ -197,10 +203,13 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
         var logPeakRms = 0.0
         var triggered = false
 
-        rec.startRecording()
-        L.i(TAG, "WakeWord armed ('Hey Jarvis', src=MIC, threshold=$THRESHOLD)")
+        runningRecord = rec
         try {
-            while (running && !released) {
+            if (!running || released || generation != id) return
+            rec.startRecording()
+            L.i(TAG, "WakeWord armed ('Hey Jarvis', src=MIC, threshold=$THRESHOLD)")
+            var zeros = 0
+            while (running && !released && generation == id) {
                 var read = 0
                 while (read < step && running && !released) {
                     val n = rec.read(pcm, read, step - read)
@@ -217,6 +226,8 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
                     sumSq += v * v
                 }
                 val rms = sqrt(sumSq / step)
+                zeros = if (rms == 0.0) zeros + 1 else 0
+                if (zeros >= 50) break
                 if (rms > logPeakRms) logPeakRms = rms
                 if (rms >= 90.0) activeHangover = 32 // 32 * 80ms = ~2.5s hangover after voice activity!
                 else if (activeHangover > 0) activeHangover--
@@ -253,12 +264,13 @@ internal class JarvisWakeWord(private val context: Context, private val onWake: 
         } catch (e: Exception) {
             L.w(TAG, "WakeWord loop error: ${e.message}")
         } finally {
-            runCatching { rec.stop(); rec.release() }
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+            if (runningRecord === rec) runningRecord = null
             L.i(TAG, "WakeWord mic released (triggered=$triggered)")
         }
-        if (triggered && !released) {
-            chime()
-            main.post { onWake() }
+        if (triggered && !released && generation == id) {
+            main.post { if (!released && generation == id) { chime(); onWake() } }
         }
     }
 
