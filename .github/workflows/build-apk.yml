@@ -19,18 +19,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Apply reviewed Malak changes
+      - name: Apply local wake enrollment and screen consent update
         run: |
-          SOURCE=android/app/src/main/java/app/phonedive/MalakWakeWord.kt
-          if [ ! -f "$SOURCE" ]; then
-            git apply --check --binary malak-preview.patch
-            git apply --binary malak-preview.patch
+          if [ ! -f android/app/src/main/java/app/phonedive/WakeAcoustics.kt ]; then
+            git apply --check --binary malak-v2.patch
+            git apply --binary malak-v2.patch
           fi
-          # Preserve the upstream local PCM diagnostic through the new keyword wrapper.
-          if ! grep -Fq 'fun testPcmFile(path: String): String = jarvis.testPcmFile(path)' "$SOURCE"; then
-            sed -i '/fun release() { malak.release(); jarvis.release() }/a    fun testPcmFile(path: String): String = jarvis.testPcmFile(path)' "$SOURCE"
-          fi
-          grep -Fq 'fun testPcmFile(path: String): String = jarvis.testPcmFile(path)' "$SOURCE"
           git diff --check
       - uses: actions/setup-java@v4
         with:
@@ -47,11 +41,11 @@ jobs:
       - name: Prepare installable preview
         run: |
           mkdir -p preview
-          cp android/app/build/outputs/apk/release/app-release.apk preview/Malak.apk
-          (cd preview && sha256sum Malak.apk > Malak.apk.sha256)
+          cp android/app/build/outputs/apk/release/app-release.apk preview/Malak-1.0.9.apk
+          (cd preview && sha256sum Malak-1.0.9.apk > Malak-1.0.9.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: Malak-Android-preview
+          name: Malak-Android-1.0.9
           path: preview/
       - name: Save tested source to the preview branch
         run: |
@@ -59,6 +53,6 @@ jobs:
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Build Malak royal theme and local wake standby'
+            git commit -m 'Trainable local wake word and consented screen snapshots'
             git push origin HEAD:malak-preview
           fi
