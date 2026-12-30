@@ -25,6 +25,7 @@ jobs:
             git apply --check --binary malak-v4-role.patch
             git apply --binary malak-v4-role.patch
           fi
+          sed -i 's/PersistentWakeSupport.isSelected(this)/PersistentWakeSupport.isSelected(this@AgentService)/g; s/PersistentWakeSupport.permissions(this)/PersistentWakeSupport.permissions(this@AgentService)/g' android/app/src/main/java/app/phonedive/AgentService.kt
           git diff --check
       - uses: actions/setup-java@v5
         with:
