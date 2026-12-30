@@ -194,7 +194,7 @@
     <string name="mic_live_full">Hands-Free</string>
     <string name="mic_type">Type</string>
     <string name="mic_type_full">Type Only</string>
-    <string name="mic_hint_wake">Local recognition: Ya Malak / Ya Abu Malak (Arabic) or Hey Jarvis</string>
+    <string name="mic_hint_wake">Offline trained phrase or original Hey Jarvis</string>
     <string name="mic_hint_live">Always listening with noise gate</string>
     <string name="mic_hint_type">Mic muted · tap orb to type</string>
     <string name="mic_hint_smart">Mic off at rest · tap orb or hold Vol−</string>
@@ -431,7 +431,7 @@
     <string name="mic_smart_name">Tap to talk</string>
     <string name="mic_live_about">Talk any time. مَلَك keeps listening.</string>
     <string name="mic_smart_about">Tap the orb or hold Volume down to talk.</string>
-    <string name="mic_wake_about">Say Ya Malak or Ya Abu Malak. Turn Arabic wake off for Hey Jarvis.</string>
+    <string name="mic_wake_about">Train a personal phrase in Settings, or use Hey Jarvis.</string>
     <string name="mic_type_about">The microphone stays off.</string>
     <string name="confirm_ask">Ask first</string>
     <string name="confirm_ask_about">You approve sensitive actions before they run.</string>
@@ -450,7 +450,20 @@
     <string name="notif_standby_title">Local wake word standby</string>
     <string name="notif_standby_text">Listening locally for the selected wake word. No screen sharing. Tap End to stop.</string>
     <string name="notif_standby_unlock">Wake word heard. Unlock your phone to continue.</string>
-    <string name="switch_arabic_wake">Arabic wake phrase</string>
-    <string name="hint_arabic_wake">Uses the phone’s on-device Arabic speech recognizer. Requires supported offline Arabic recognition. Disable for the original Hey Jarvis model.</string>
-    <string name="wake_ar_unavailable">Offline Arabic recognition is unavailable. Install a supported local Arabic voice model, or use Hey Jarvis or tap to talk.</string>
+    <string name="switch_arabic_wake">Custom trained wake phrase</string>
+    <string name="hint_arabic_wake">Train any phrase with three recordings. Works locally without an Android language pack. Turn off to use Hey Jarvis.</string>
+    <string name="wake_ar_unavailable">Train your wake phrase in Settings first, or use Hey Jarvis or tap to talk.</string>
+    <string name="wake_train_title">Train wake phrase</string>
+    <string name="wake_train_phrase">Your wake phrase</string>
+    <string name="wake_train_intro">Enter any phrase, then record it three times in a quiet place. Press Record and speak only that phrase. Acoustic features stay on this phone; no raw audio is saved.</string>
+    <string name="wake_train_count">Samples: %1$d / 3</string>
+    <string name="wake_train_record">Record a sample</string>
+    <string name="wake_train_speak">Say your phrase now, then pause.</string>
+    <string name="wake_train_retry">No clear phrase. Try again in a quiet place.</string>
+    <string name="wake_train_inconsistent">The samples differ too much. Reset and repeat the same phrase three times.</string>
+    <string name="wake_train_ready">Samples accepted. Save and start wake mode again.</string>
+    <string name="wake_train_save">Save phrase</string>
+    <string name="wake_train_reset">Reset samples</string>
+    <string name="auto_screen_on_wake">Automatic screen snapshots after wake</string>
+    <string name="auto_screen_on_wake_hint">When explicitly enabled, the selected assistant may receive accessibility screenshots after a wake request while the phone is unlocked. Screen sharing stops at lock. Live video may still require Android consent.</string>
 </resources>

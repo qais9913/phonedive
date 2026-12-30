@@ -194,7 +194,7 @@
     <string name="mic_live_full">استماع مستمر</string>
     <string name="mic_type">كتابة</string>
     <string name="mic_type_full">كتابة فقط</string>
-    <string name="mic_hint_wake">نداء محلي: يا ملك أو يا أبو ملك، أو Hey Jarvis</string>
+    <string name="mic_hint_wake">كلمة النداء المدرّبة محليًا أو Hey Jarvis</string>
     <string name="mic_hint_live">استماع مستمر مع عزل الضوضاء</string>
     <string name="mic_hint_type">الميكروفون مكتوم · اضغط الكرة للكتابة</string>
     <string name="mic_hint_smart">الميكروفون متوقف عند الراحة · اضغط الكرة أو استمر بزر خفض الصوت</string>
@@ -431,7 +431,7 @@
     <string name="mic_smart_name">اضغط للتحدث</string>
     <string name="mic_live_about">تحدّث في أي وقت. يبقى مَلَك مستمعًا.</string>
     <string name="mic_smart_about">اضغط الكرة أو استمر بالضغط على خفض الصوت للتحدث.</string>
-    <string name="mic_wake_about">قل «يا ملك» أو «يا أبو ملك». عطّل النداء العربي لاستخدام Hey Jarvis.</string>
+    <string name="mic_wake_about">درّب كلمة النداء التي تختارها من الإعدادات، أو استخدم Hey Jarvis.</string>
     <string name="mic_type_about">يبقى الميكروفون متوقفًا.</string>
     <string name="confirm_ask">اسألني أولًا</string>
     <string name="confirm_ask_about">توافق على الإجراءات الحساسة قبل تنفيذها.</string>
@@ -450,7 +450,20 @@
     <string name="notif_standby_title">انتظار كلمة النداء محليًا</string>
     <string name="notif_standby_text">استماع محلي لكلمة النداء المختارة دون مشاركة الشاشة. اضغط إنهاء للإيقاف.</string>
     <string name="notif_standby_unlock">تم سماع النداء. افتح قفل هاتفك للمتابعة.</string>
-    <string name="switch_arabic_wake">النداء بالعربية</string>
-    <string name="hint_arabic_wake">يستخدم التعرف العربي المحلي في الهاتف. يحتاج دعم اللغة العربية دون إنترنت. عطّله لاستخدام Hey Jarvis الأصلي.</string>
-    <string name="wake_ar_unavailable">التعرف العربي المحلي غير متاح. نزّل دعم العربية دون إنترنت، أو استخدم Hey Jarvis أو اضغط للتحدث.</string>
+    <string name="switch_arabic_wake">كلمة النداء الخاصة</string>
+    <string name="hint_arabic_wake">درّب أي كلمة بثلاث تسجيلات. يعمل محليًا دون حزم اللغة. عطّله لاستخدام Hey Jarvis.</string>
+    <string name="wake_ar_unavailable">درّب كلمة النداء من الإعدادات أولًا، أو استخدم Hey Jarvis أو اضغط للتحدث.</string>
+    <string name="wake_train_title">تدريب كلمة النداء</string>
+    <string name="wake_train_phrase">كلمة النداء التي تختارها</string>
+    <string name="wake_train_intro">اكتب أي نداء وسجله ثلاث مرات في مكان هادئ. اضغط تسجيل وانطق النداء فقط. تبقى الخصائص الصوتية على الهاتف ولا يتم حفظ الصوت الخام.</string>
+    <string name="wake_train_count">العينات: %1$d / 3</string>
+    <string name="wake_train_record">تسجيل عينة</string>
+    <string name="wake_train_speak">انطق كلمة النداء الآن ثم اسكت.</string>
+    <string name="wake_train_retry">لم يتم التقاط نداء واضح. جرّب مرة أخرى في مكان هادئ.</string>
+    <string name="wake_train_inconsistent">العينات مختلفة كثيرًا. أعد التدريب وانطق نفس النداء ثلاث مرات.</string>
+    <string name="wake_train_ready">تم قبول العينات. احفظها وشغّل وضع كلمة النداء مجددًا.</string>
+    <string name="wake_train_save">حفظ النداء</string>
+    <string name="wake_train_reset">إعادة العينات</string>
+    <string name="auto_screen_on_wake">رؤية الشاشة تلقائيًا بعد النداء</string>
+    <string name="auto_screen_on_wake_hint">بعد موافقتك، يمكن للمساعد المختار استلام لقطات الشاشة عند النداء والهاتف مفتوح. يتوقف إرسالها عند القفل. قد تتطلب المشاركة المباشرة للفيديو موافقة أندرويد.</string>
 </resources>

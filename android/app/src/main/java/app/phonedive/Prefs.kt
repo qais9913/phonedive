@@ -155,6 +155,7 @@ class Prefs(context: Context) {
     var restrictedStage: Int get() = sp.getInt("restricted_stage", 0); set(v) { sp.edit().putInt("restricted_stage", v).apply() }
     var tapChecked: Boolean get() = bool("tap_checked", false); set(v) = put("tap_checked", v)
     var finishedPractice: Boolean get() = bool("finished_practice", false); set(v) = put("finished_practice", v)
+    var autoScreenOnWake: Boolean get() = bool("auto_screen_on_wake", false); set(v) = put("auto_screen_on_wake", v)
     var screenshotConsent: Boolean get() = bool("screenshot_consent", false); set(v) = put("screenshot_consent", v)
     var dismissedShortcutTip: Boolean get() = bool("dismissed_shortcut_tip", false); set(v) = put("dismissed_shortcut_tip", v)
     var dismissedBatteryTip: Boolean get() = bool("dismissed_battery_tip", false); set(v) = put("dismissed_battery_tip", v)

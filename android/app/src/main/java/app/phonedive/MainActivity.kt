@@ -437,6 +437,17 @@ class MainActivity : Activity() {
             refresh()
         })
         voiceCard.addView(mutedText(getString(R.string.hint_arabic_wake)), lp(bottom = 8))
+        voiceCard.addView(pillButton(getString(R.string.wake_train_title), accentBlue) {
+            WakeTrainingDialog.show(this) { refresh() }
+        }, lp(bottom = 8))
+        voiceCard.addView(switchRow(getString(R.string.auto_screen_on_wake), prefs.autoScreenOnWake && prefs.screenshotConsent) { on ->
+            if (!on) { prefs.autoScreenOnWake = false; refresh() }
+            else AlertDialog.Builder(this, dialogTheme).setTitle(R.string.auto_screen_on_wake)
+                .setMessage(R.string.auto_screen_on_wake_hint)
+                .setPositiveButton(R.string.btn_allow) { _, _ -> prefs.screenshotConsent = true; prefs.autoScreenOnWake = true; refresh() }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> refresh() }.setOnCancelListener { refresh() }.show()
+        })
+        voiceCard.addView(mutedText(getString(R.string.auto_screen_on_wake_hint)), lp(bottom = 8))
         voiceCard.addView(switchRow(getString(R.string.switch_locked_wake), prefs.lockedWakeStandby) {
             prefs.lockedWakeStandby = it
             AgentService.instance?.applySettings()
@@ -683,7 +694,8 @@ class MainActivity : Activity() {
         }
 
     private fun launchSessionWithOptionalProjection(svc: AgentService, wantVoice: Boolean) {
-        val wantProjection = ((prefs.provider == "skydive" && prefs.skydiveSignedIn) || prefs.fastScreenCapture) &&
+        val consentedWakeSnapshots = prefs.micMode == "wake" && prefs.autoScreenOnWake && prefs.screenshotConsent
+        val wantProjection = !consentedWakeSnapshots && ((prefs.provider == "skydive" && prefs.skydiveSignedIn) || prefs.fastScreenCapture) &&
             !svc.projectionStream.isActive && svc.pendingProjectionIntent == null
         if (wantProjection) {
             val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
@@ -1881,6 +1893,7 @@ class MainActivity : Activity() {
         optionalPermList.addView(accessRow(getString(R.string.allow_screens), prefs.screenshotConsent) {
             if (prefs.screenshotConsent) {
                 prefs.screenshotConsent = false
+                prefs.autoScreenOnWake = false
                 AgentService.instance?.takeIf { it.sessionOn && prefs.provider == "skydive" }?.endSession("permission revoked")
                 refresh()
             } else {
