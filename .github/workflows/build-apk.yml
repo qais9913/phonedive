@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Preview only (no public release)"
+        description: "Development candidate only (no public release)"
         type: boolean
         default: false
       tag_name:
-        description: "Unused for preview builds"
+        description: "Unused"
         type: string
         default: ""
 permissions:
@@ -19,16 +19,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Apply reviewed Sana 1.0.14 changes
+      - name: Apply exact reviewed Sana hub patch
         run: |
-          if [ ! -f android/app/src/main/java/app/phonedive/SanaWakeAliases.kt ]; then
-            git apply --check --binary sana-v7.patch
-            git apply --binary sana-v7.patch
+          if [ ! -f android/app/src/main/java/app/phonedive/SanaHubActivity.kt ]; then
+            git apply --check --binary sana-v8-hub.patch
+            git apply --binary sana-v8-hub.patch
           fi
-          # Keep native Arabic in UI and wake templates, not in language-neutral model prompts.
-          sed -i 's/Sana (سَنا)/Sana/g; s/"انزل"/the Arabic command meaning go down/g; s/"حط لايك"/the Arabic command meaning like this/g' android/app/src/main/java/app/phonedive/ModelPrompts.kt
           git diff --check
-          grep -F 'versionName = "1.0.14"' android/app/build.gradle.kts
+          grep -F 'versionName = "1.0.15"' android/app/build.gradle.kts
+          grep -F 'versionCode = 17' android/app/build.gradle.kts
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -36,29 +35,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-      - name: Build and test APK
+      - name: Build and test development candidate
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleRelease --stacktrace
-      - name: Prepare unsigned APK for private signing
+      - name: Prepare unsigned build for checking only
         run: |
           set -euo pipefail
           mkdir -p preview
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Sana-1.0.14-unsigned.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Sana-1.0.15-unsigned.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner.jar -type f | sort -V | tail -1)
           cp "$signer" preview/apksigner.jar
-          (cd preview && sha256sum Sana-1.0.14-unsigned.apk apksigner.jar > SHA256SUMS)
+          (cd preview && sha256sum Sana-1.0.15-unsigned.apk apksigner.jar > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: Sana-1.0.14-offline-signing
+          name: Sana-1.0.15-unsigned-development-only
           path: preview/
-      - name: Save tested Sana source to preview branch
+      - name: Save tested source to preview branch
         run: |
           git add android docs/malak-release.md
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Sana 1.0.14 wake reliability and offline routing'
+            git commit -m 'Sana private workspace and focus schedules'
             git push origin HEAD:malak-preview
           fi
