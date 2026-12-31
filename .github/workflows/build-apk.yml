@@ -25,6 +25,8 @@ jobs:
             git apply --check --binary sana-v7.patch
             git apply --binary sana-v7.patch
           fi
+          # Keep native Arabic in UI and wake templates, not in language-neutral model prompts.
+          sed -i 's/Sana (سَنا)/Sana/g; s/"انزل"/the Arabic command meaning go down/g; s/"حط لايك"/the Arabic command meaning like this/g' android/app/src/main/java/app/phonedive/ModelPrompts.kt
           git diff --check
           grep -F 'versionName = "1.0.14"' android/app/build.gradle.kts
       - uses: actions/setup-java@v5
