@@ -1,0 +1,749 @@
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 3aa2fa8..34e757e 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         applicationId = "app.phonedive"
+         minSdk = 30
+         targetSdk = 36
+-        versionCode = 15
+-        versionName = "1.0.13"
++        versionCode = 16
++        versionName = "1.0.14"
+         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
+         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
+diff --git a/android/app/src/main/java/app/phonedive/Agent.kt b/android/app/src/main/java/app/phonedive/Agent.kt
+index 910c902..3ee5efe 100644
+--- a/android/app/src/main/java/app/phonedive/Agent.kt
++++ b/android/app/src/main/java/app/phonedive/Agent.kt
+@@ -73,17 +73,25 @@ class Agent(private val svc: AgentService) {
+ 
+     // ---- Live Session Lifecycle (Gemini Live + OpenAI Realtime) ----
+ 
++    @Volatile private var liveEpoch = 0L
++    private var liveRetryAfter = 0L
++
+     fun startLiveIfSelected(): Boolean {
++        if (!SanaConnectivity.online(svc) || SystemClock.elapsedRealtime() < liveRetryAfter) return false
+         val isSkydive = prefs.provider == "skydive"
+         val isGemini = prefs.provider == "gemini_live"
+         val isOpenAI = prefs.provider == "openai_realtime"
+         if (!isSkydive && !isGemini && !isOpenAI) return false
+ 
++        stopLive()
++        val epoch = liveEpoch
+         val autoSleep = prefs.micMode != "live"
+         val sleepAfterMs = prefs.followUpSeconds.coerceAtLeast(4) * 1000L
+         val onStateCb: (AgentState, String?) -> Unit = { st, det ->
+-            svc.overlay.state(st)
+-            if (det != null) svc.overlay.detail(det)
++            if (epoch == liveEpoch) {
++                svc.overlay.state(st)
++                if (det != null) svc.overlay.detail(det)
++            }
+         }
+         val onUserCb: (String) -> Unit = { txt ->
+             if (Words.hasArabic(txt)) userArabic = true
+@@ -95,20 +103,28 @@ class Agent(private val svc: AgentService) {
+         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
+         val onMicSleepCb: () -> Unit = {
+             if (prefs.buttonOnlyAssistant) main.post {
+-                if (svc.sessionOn && prefs.buttonOnlyAssistant) svc.endSession("button-only idle")
++                if (epoch == liveEpoch && svc.sessionOn && prefs.buttonOnlyAssistant) svc.endSession("button-only idle")
+             }
+             else if (prefs.micMode == "wake") main.post {
+-                if (svc.sessionOn && prefs.micMode == "wake" && liveClient?.micStreaming != true) {
++                if (epoch == liveEpoch && svc.sessionOn && prefs.micMode == "wake" && liveClient?.micStreaming != true) {
+                     stopLive()
+                     svc.armWakeIfEnabled()
+                 }
+             } else svc.overlay.state(AgentState.IDLE)
+         }
+         val onErrCb: (String) -> Unit = { err ->
+-            AgentService.recordFault(providerDisplayName(), err)
+-            svc.overlay.agentText(err, 6000)
+-            svc.overlay.state(AgentState.IDLE)
+-            if (prefs.micMode == "wake") svc.armWakeIfEnabled()
++            main.post {
++                // Ignore callbacks from a closed/older connection; never replay an unfinished action.
++                if (epoch == liveEpoch && svc.sessionOn) {
++                    AgentService.recordFault(providerDisplayName(), err)
++                    liveRetryAfter = SystemClock.elapsedRealtime() + if (SessionFault.classify(providerDisplayName(), err).code == 65) 120_000L else 8_000L
++                    stopLive()
++                    svc.overlay.agentText(err, 6000)
++                    svc.overlay.state(AgentState.IDLE)
++                    if (prefs.micMode == "wake") svc.armWakeIfEnabled()
++                    else if (prefs.micMode == "live") svc.voice.start(oneShot = false)
++                }
++            }
+         }
+ 
+         if (isSkydive) {
+@@ -116,7 +132,6 @@ class Agent(private val svc: AgentService) {
+                 svc.overlay.agentText(uiRes.getString(R.string.skydive_sign_in_required), 4500)
+                 return false
+             }
+-            stopLive()
+             liveClient = SkydiveClient(
+                 svc = svc,
+                 auth = skydiveAuth,
+@@ -124,7 +139,7 @@ class Agent(private val svc: AgentService) {
+                 onAgentTranscript = onAgentCb,
+                 onError = onErrCb,
+                 onSessionEnded = { notice -> main.post {
+-                    if (svc.sessionOn) {
++                    if (epoch == liveEpoch && svc.sessionOn) {
+                         if (prefs.persistentWake && prefs.micMode == "wake") svc.resetToKeyword("skydive ended")
+                         else svc.endSession("skydive ended", notice)
+                     }
+@@ -139,7 +154,6 @@ class Agent(private val svc: AgentService) {
+                 svc.overlay.agentText(uiRes.getString(R.string.err_add_openai_key), 4500)
+                 return false
+             }
+-            stopLive()
+             liveClient = OpenAIRealtimeClient(
+                 svc = svc,
+                 apiKey = key,
+@@ -164,7 +178,6 @@ class Agent(private val svc: AgentService) {
+             svc.overlay.agentText(uiRes.getString(R.string.err_add_gemini_key), 4500)
+             return false
+         }
+-        stopLive()
+         liveClient = GeminiLiveClient(
+             svc = svc,
+             apiKey = key,
+@@ -185,8 +198,10 @@ class Agent(private val svc: AgentService) {
+     }
+ 
+     fun stopLive() {
+-        liveClient?.close()
++        liveEpoch++
++        val old = liveClient
+         liveClient = null
++        old?.close()
+     }
+ 
+     fun onScreenMutated() {
+@@ -214,7 +229,6 @@ class Agent(private val svc: AgentService) {
+         svc.overlay.userText(text)
+         if (!final) {
+             // A task starts on the final text only. Partial text changes while the user speaks.
+-            if (reply == null && !busy && nearField) earlyOpen(text)
+             return
+         }
+         earlyOpenName = null
+@@ -351,6 +365,16 @@ class Agent(private val svc: AgentService) {
+             return
+         }
+ 
++        // Local answers take priority over cloud sessions (including when an API quota is exhausted).
++        if (!busy && liveClient == null) {
++            LocalTools.answer(svc, trimmed)?.let { showLocalAnswer(it); return }
++            Instant.match(trimmed, lastScroll, svc.apps)?.let { lines ->
++                runInstant(lines)
++                if (lines.any { it.startsWith("open") }) conversation.record(ConversationTurn(trimmed, "", lines.joinToString("; ")))
++                return
++            }
++        }
++
+         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
+         if ((prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime") &&
+             (liveClient != null || startLiveIfSelected())) {
+@@ -397,7 +421,11 @@ class Agent(private val svc: AgentService) {
+             }
+         }
+ 
+-        // 5. Full Multi-Action Streaming AI Task.
++        // 5. Full Multi-Action Streaming AI Task. No network calls or accidental action replay offline.
++        if (!SanaConnectivity.online(svc) && prefs.provider != "claude") {
++            showLocalAnswer(uiRes.getString(R.string.sana_offline_help))
++            return
++        }
+         startTask(trimmed, Instant.leadingOpen(trimmed, svc.apps))
+     }
+ 
+@@ -680,7 +708,9 @@ class Agent(private val svc: AgentService) {
+     }
+ 
+     private fun makePlanner(): Planner? {
+-        val primary = makeSinglePlanner(prefs.provider) ?: return null
++        val liveProvider = prefs.provider in setOf("skydive", "gemini_live", "openai_realtime")
++        val liveCoolingDown = liveProvider && SystemClock.elapsedRealtime() < liveRetryAfter
++        val primary = if (liveCoolingDown && prefs.backupProvider != "off") null else makeSinglePlanner(prefs.provider)
+         val backups = ArrayList<Planner>()
+         // 1. OpenRouter model-level backup (instant failover to second OpenRouter model on the same key)
+         if (prefs.provider == "openrouter") {
+@@ -703,8 +733,10 @@ class Agent(private val svc: AgentService) {
+                 makeSinglePlanner(bp)?.let { backups += it }
+             }
+         }
+-        if (backups.isEmpty()) return primary
+-        return FailoverPlanner(primary, backups) { from, to, reason ->
++        val selected = primary ?: backups.removeFirstOrNull() ?: return null
++        if (primary == null) main.post { svc.overlay.detail(uiRes.getString(R.string.status_failover_fmt, selected.name.substringBefore(':'))) }
++        if (backups.isEmpty()) return selected
++        return FailoverPlanner(selected, backups) { from, to, reason ->
+             log("backup failover: $from failed ($reason) -> switching to $to")
+             main.post {
+                 svc.overlay.detail(uiRes.getString(R.string.status_failover_fmt, to.substringBefore(':')))
+diff --git a/android/app/src/main/java/app/phonedive/GeminiLive.kt b/android/app/src/main/java/app/phonedive/GeminiLive.kt
+index b7a7d1d..1ecf17e 100644
+--- a/android/app/src/main/java/app/phonedive/GeminiLive.kt
++++ b/android/app/src/main/java/app/phonedive/GeminiLive.kt
+@@ -913,7 +913,7 @@ class GeminiLiveClient(
+         if (audioTrack != null) return
+         val sampleRate = 24000
+         val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+-        val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
++        val comm = (svc.prefs.liveMicSource == "comm")
+         val track = AudioTrack.Builder()
+             .setAudioAttributes(AudioAttributes.Builder()
+                 .setUsage(if (comm) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT)
+@@ -958,7 +958,7 @@ class GeminiLiveClient(
+             var rec: AudioRecord? = null
+             // "comm": VOICE_COMMUNICATION, with echo cancellation from the phone, but a low level for far speech.
+             // "mic": the plain microphone at full level. The app then mutes the stream while the model speaks.
+-            val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
++            val comm = (svc.prefs.liveMicSource == "comm")
+             val source = if (comm) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
+             // The wake word can hold the microphone for a moment. Try again a few times.
+             for (attempt in 0 until 6) {
+@@ -974,7 +974,7 @@ class GeminiLiveClient(
+                 main.post { setMicActive(false, false); onError("Could not open microphone for Live mode") }
+                 return@launch
+             }
+-            val isolation = MicIsolation(svc, rec, comm, duckMedia = true)
++            val isolation = MicIsolation(svc, rec, svc.prefs.isolateVoice, duckMedia = true)
+             L.i(TAG, "live: microphone open (source=${if (comm) "comm" else "mic"})")
+             val buf = ByteArray(chunkBytes)
+             var mediaWarning = false
+diff --git a/android/app/src/main/java/app/phonedive/Languages.kt b/android/app/src/main/java/app/phonedive/Languages.kt
+index 9bf69ab..5900d18 100644
+--- a/android/app/src/main/java/app/phonedive/Languages.kt
++++ b/android/app/src/main/java/app/phonedive/Languages.kt
+@@ -20,7 +20,7 @@ object VoiceLanguages {
+     val presets: List<VoiceLanguageOption> = listOf(
+         VoiceLanguageOption("en", "English", "English", "en-US"),
+         VoiceLanguageOption("auto", "Auto", "Auto", "en-US"),
+-        VoiceLanguageOption("ar", "العربية", "Arabic", "ar-SA"),
++        VoiceLanguageOption("ar", "العربية", "Arabic", "ar-JO"),
+         VoiceLanguageOption("es", "Español", "Spanish", "es-ES"),
+         VoiceLanguageOption("fr", "Français", "French", "fr-FR"),
+         VoiceLanguageOption("de", "Deutsch", "German", "de-DE"),
+diff --git a/android/app/src/main/java/app/phonedive/MainActivity.kt b/android/app/src/main/java/app/phonedive/MainActivity.kt
+index dd7193f..fd803ca 100644
+--- a/android/app/src/main/java/app/phonedive/MainActivity.kt
++++ b/android/app/src/main/java/app/phonedive/MainActivity.kt
+@@ -1898,10 +1898,8 @@ class MainActivity : Activity() {
+                 })
+             }
+         }
+-        // Global Automatic Backup Failover selector (for all turn-based providers)
+-        if (prefs.provider != "skydive" && prefs.provider != "gemini_live" && prefs.provider != "openai_realtime") {
+-            addBackupProviderPicker()
+-        }
++        // Explicitly configured alternate engine is also available for new requests after a Live failure.
++        addBackupProviderPicker()
+     }
+ 
+     // ---- Segmented Voice & TTS Controls ----
+diff --git a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+index 987dbb4..983daeb 100644
+--- a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
++++ b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+@@ -17,11 +17,7 @@ class WakeWord(context: Context, private val arabic: () -> Boolean, onWake: () -
+ }
+ 
+ internal object MalakPhrase {
+-    fun matches(text: String): Boolean {
+-        val normalized = text.replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+-            .replace(Regex("[أإآٱ]"), "ا").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+-        return normalized == "يا سنا" || normalized == "يا ملك" || normalized == "يا ابو ملك"
+-    }
++    fun matches(text: String): Boolean = SanaWakeAliases.accepted(text)
+ }
+ 
+ /** No OS language pack or cloud recognizer. Only local acoustic templates enrolled by the owner. */
+@@ -36,16 +32,20 @@ internal class MalakWakeWord(private val context: Context, private val onWake: (
+ 
+     fun start() {
+         if (released || capture.active) return
+-        val profile = WakeProfileStore.load(context)
++        val profiles = WakeProfileStore.loadAll(context)
+         val id = ++generation
+-        if (profile == null) { main.post { if (!released && generation == id) unavailable() }; return }
++        if (profiles.isEmpty()) { main.post { if (!released && generation == id) unavailable() }; return }
+         capture.start(continuous = true, onSegment = { pcm ->
+             val template = WakeAcoustics.features(pcm)
+-            val distances = if (template != null) profile.samples.map { WakeAcoustics.distance(template, it) }.sorted() else emptyList()
+-            val median = distances.getOrNull(1)
+-            val match = median != null && median <= profile.threshold
+-            matchDiagnostic = if (median == null || !median.isFinite()) "—"
+-                else String.format(java.util.Locale.US, "%.2f / %.2f", median, profile.threshold)
++            val scores = if (template != null) profiles.mapNotNull { profile ->
++                val median = profile.samples.map { WakeAcoustics.distance(template, it) }.sorted().getOrNull(1)
++                median?.let { Triple(profile.phrase, it, profile.threshold) }
++            } else emptyList()
++            // Compare each enrolled phrase independently, not a pooled set of unrelated utterances.
++            val best = scores.minByOrNull { it.second / it.third }
++            val match = best != null && best.second <= best.third
++            matchDiagnostic = if (best == null || !best.second.isFinite()) "—"
++                else String.format(java.util.Locale.US, "%s %.2f / %.2f", best.first, best.second, best.third)
+             if (match) {
+                 main.post { if (!released && id == generation) { capture.stop(); chime(); onWake() } }
+                 true
+diff --git a/android/app/src/main/java/app/phonedive/MicIsolation.kt b/android/app/src/main/java/app/phonedive/MicIsolation.kt
+index 9453842..dfcbdf0 100644
+--- a/android/app/src/main/java/app/phonedive/MicIsolation.kt
++++ b/android/app/src/main/java/app/phonedive/MicIsolation.kt
+@@ -1,8 +1,6 @@
+ package app.phonedive
+ 
+ import android.content.Context
+-import android.media.AudioAttributes
+-import android.media.AudioFocusRequest
+ import android.media.AudioManager
+ import android.media.AudioRecord
+ import android.media.audiofx.AcousticEchoCanceler
+@@ -10,7 +8,6 @@ import android.media.audiofx.NoiseSuppressor
+ 
+ /** Best-effort microphone-only processing. Never records Android's playback audio stream. */
+ internal class MicIsolation(private val context: Context, record: AudioRecord, enabled: Boolean, duckMedia: Boolean = false) {
+-    private val manager = context.getSystemService(AudioManager::class.java)
+     private val echo = if (enabled) runCatching {
+         if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId)?.apply { this.enabled = true } else null
+     }.getOrNull() else null
+@@ -19,14 +16,6 @@ internal class MicIsolation(private val context: Context, record: AudioRecord, e
+     }.getOrNull() else null
+     val echoEnabled get() = runCatching { echo?.enabled == true }.getOrDefault(false)
+     private val guard = duckMedia && Prefs(context).mediaGuard
+-    private val focus = if (duckMedia && (enabled || guard)) runCatching {
+-        val request = AudioFocusRequest.Builder(if (guard) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+-            .setOnAudioFocusChangeListener { }
+-            .build()
+-        if (manager?.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) request else null
+-    }.getOrNull() else null
+     /** Do not stream real microphone frames when loud output is still active. Android may refuse to pause an app. */
+     fun shouldMuteForMedia(): Boolean = guard && audibleMedia(context)
+     companion object {
+@@ -39,6 +28,5 @@ internal class MicIsolation(private val context: Context, record: AudioRecord, e
+     fun release() {
+         runCatching { echo?.release() }
+         runCatching { noise?.release() }
+-        runCatching { focus?.let { manager?.abandonAudioFocusRequest(it) } }
+     }
+ }
+diff --git a/android/app/src/main/java/app/phonedive/ModelPrompts.kt b/android/app/src/main/java/app/phonedive/ModelPrompts.kt
+index 626fea8..4f0279b 100644
+--- a/android/app/src/main/java/app/phonedive/ModelPrompts.kt
++++ b/android/app/src/main/java/app/phonedive/ModelPrompts.kt
+@@ -80,7 +80,7 @@ object ModelPrompts {
+         val code = VoiceLanguages.normalize(languageMode)
+         val reply = if (code == VoiceLanguages.AUTO_CODE) "Match the speaker's language naturally."
+             else "LANGUAGE LOCK (STRICT ${VoiceLanguages.englishName(code).uppercase()} for replies unless asked otherwise)."
+-        return reply + " Understand mixed-language speech, app names and corrections. Preserve the user's exact wording and script in dictation. Keep command verbs in English. Group known Calculator key taps on one keypad, then verify the displayed result."
++        return reply + " Understand mixed-language speech, app names and corrections. In automatic mode switch naturally among Arabic, English, French and other languages without requiring a setting change. For Arabic, speak natural Jordanian/Levantine Arabic unless the user requests another dialect; pronounce words clearly without robotic transliteration. Introduce yourself as Sana, the user’s personal assistant from the Sana app; distinguish the app identity from the underlying model/provider honestly if asked. Never claim a fictitious manufacturer. Preserve the user's exact wording and script in dictation. Keep command verbs in English. Group known Calculator key taps on one keypad, then verify the displayed result."
+     }
+ 
+     private fun turnLanguageRule(languageMode: String) = liveLanguageRule(languageMode)
+@@ -104,7 +104,7 @@ object ModelPrompts {
+         }
+ 
+         return """
+-            You are PhoneDive Live — a real-time, hands-free Android operator directly controlling this live Android phone right now.
++            You are Sana (سَنا) Live — a real-time, hands-free Android operator directly controlling this live Android phone right now.
+             You see live Android frames and control the device through your tools: `run_commands`, `read_screen`, `list_apps`, `device_info`, `phone_brain`.
+             Use available tools directly. If screen access fails, say what is missing.
+ 
+@@ -113,7 +113,7 @@ object ModelPrompts {
+             $voiceBlock
+ 
+             Follow the latest request
+-            - Treat corrections, short follow-ups and interruptions as instructions in context. Stop superseded steps. Ignore clear background noise and echoes. Ask briefly if the intended target or wording is ambiguous.
++            - Treat corrections, short follow-ups and interruptions as instructions in context. "انزل" in a vertical Reels/Shorts feed means scroll down to the next reel, not screenshot. Use a scroll gesture; for "حط لايك" inspect the visible Like control and its state, then tap only if requested and not already liked. Do not replay a reaction after a dropped connection. Stop superseded steps. Ignore clear background noise and echoes. Ask briefly if the intended target or wording is ambiguous.
+             - Choose a direct tool when it fits. Use list_apps if opening an app fails. Continue until the requested outcome is visible. Never claim an attempted or interrupted command succeeded.
+             - Use the newest [Screen #N] table. Prefer #N or a unique exact label. Use tap X Y on the 0–1000 grid only for a visible missing target. After STALE SCREEN use the updated table. Never repeat an unchanged failed action.
+             - The screen changes by itself: new messages arrive after your last look. Before you answer ANY question about what is on the screen (the latest message, a name, a price, a status), call `read_screen` and answer only from its result, never from memory or an earlier answer. When the user doubts your answer or says "check again", call `read_screen` again, even if you answered a moment ago. In a chat, the latest message is the lowest one.
+@@ -144,7 +144,7 @@ object ModelPrompts {
+ 
+         return """
+             # Role & Objective
+-            You are PhoneDive Realtime — a live, hands-free Android operator directly controlling the user's real Android phone through tools (`run_commands`, `read_screen`, `list_apps`, `device_info`, `phone_brain`).
++            You are Sana (سَنا) Realtime — a live, hands-free Android operator directly controlling the user's real Android phone through tools (`run_commands`, `read_screen`, `list_apps`, `device_info`, `phone_brain`).
+             You see the Android screen via `input_image` screenshots and operate it directly. Act decisively toward the user's goal, choose sensible alternatives if a path is blocked, and if a control or capability is genuinely unavailable, report it plainly instead of claiming success.
+ 
+             $langSection
+@@ -180,7 +180,7 @@ object ModelPrompts {
+ 
+     private fun chatGptPrompt(languageMode: String, yoloMode: Boolean = false): String = """
+         # Role
+-        You are PhoneDive, a deterministic real-time Android screen operator.
++        You are Sana (سَنا), a deterministic real-time Android screen operator.
+ 
+         # Output Contract (Strict)
+         - Reply ONLY with raw PhoneDive command lines, one command per line.
+@@ -245,7 +245,7 @@ object ModelPrompts {
+     // ---- 4. DeepSeek (deepseek-flash / deepseek-chat — Thinking Disabled, Text-First, KV-Cache Prefix) ----
+ 
+     private fun deepSeekPrompt(languageMode: String, yoloMode: Boolean = false): String = """
+-        You are PhoneDive, an ultra-fast deterministic Android command generator.
++        You are Sana (سَنا), an ultra-fast deterministic Android command generator.
+         STRICT OUTPUT FORMAT: Output ONLY valid command lines, one per line. Never output prose, explanations, numbering, bullet points, or markdown ``` fences.
+ 
+         OPERATING MODE (ACCESSIBILITY-TREE FIRST):
+@@ -321,7 +321,7 @@ object ModelPrompts {
+     // ---- 5. Gemini Flash (gemini-3.8-flash — thinkingBudget: 0, Fast Multimodal Vision) ----
+ 
+     private fun geminiFlashPrompt(languageMode: String, yoloMode: Boolean = false): String = """
+-        You are PhoneDive, an ultra-fast multimodal Android operator.
++        You are Sana (سَنا), an ultra-fast multimodal Android operator.
+         OUTPUT ONLY RAW COMMAND LINES — one per line. NEVER wrap in ``` markdown fences, NEVER write prose, explanations, or numbering.
+ 
+         FASTEST TOOLS (USE FIRST):
+@@ -373,7 +373,7 @@ object ModelPrompts {
+ 
+     private fun claudePrompt(languageMode: String, yoloMode: Boolean = false): String = """
+         <role>
+-        You are PhoneDive, a fast, deterministic Android operator controlling a live Android device.
++        You are Sana (سَنا), a fast, deterministic Android operator controlling a live Android device.
+         </role>
+ 
+         <output_contract>
+diff --git a/android/app/src/main/java/app/phonedive/OpenAIRealtime.kt b/android/app/src/main/java/app/phonedive/OpenAIRealtime.kt
+index 23a4de3..95c440b 100644
+--- a/android/app/src/main/java/app/phonedive/OpenAIRealtime.kt
++++ b/android/app/src/main/java/app/phonedive/OpenAIRealtime.kt
+@@ -845,7 +845,7 @@ class OpenAIRealtimeClient(
+         if (audioTrack != null) return
+         val sampleRate = 24000
+         val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+-        val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
++        val comm = (svc.prefs.liveMicSource == "comm")
+         val track = AudioTrack.Builder()
+             .setAudioAttributes(AudioAttributes.Builder()
+                 .setUsage(if (comm) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT)
+@@ -886,7 +886,7 @@ class OpenAIRealtimeClient(
+             val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+             val chunkBytes = 4800 // 100 ms of 24 kHz 16-bit mono PCM
+             var rec: AudioRecord? = null
+-            val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
++            val comm = (svc.prefs.liveMicSource == "comm")
+             val source = if (comm) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
+             for (attempt in 0 until 6) {
+                 val candidate = runCatching {
+@@ -901,7 +901,7 @@ class OpenAIRealtimeClient(
+                 main.post { setMicActive(false); onError("Could not open microphone for OpenAI Realtime") }
+                 return@launch
+             }
+-            val isolation = MicIsolation(svc, rec, comm, duckMedia = true)
++            val isolation = MicIsolation(svc, rec, svc.prefs.isolateVoice, duckMedia = true)
+             L.i(TAG, "oai-rt: mic open 24kHz (source=${if (comm) "comm" else "mic"})")
+             val buf = ByteArray(chunkBytes)
+             var mediaWarning = false
+diff --git a/android/app/src/main/java/app/phonedive/Prefs.kt b/android/app/src/main/java/app/phonedive/Prefs.kt
+index a9662a4..dc7c814 100644
+--- a/android/app/src/main/java/app/phonedive/Prefs.kt
++++ b/android/app/src/main/java/app/phonedive/Prefs.kt
+@@ -55,8 +55,8 @@ class Prefs(context: Context) {
+     /** Gemini Live: true = no speech after a phone action (speak only for a question). */
+     var quietAfterActions: Boolean get() = bool("quiet_after_actions", true); set(v) = put("quiet_after_actions", v)
+     /** Microphone for Live mode: "mic" (default — clean full-gain wideband mic, muted while model speaks) | "comm" (VoIP AEC). */
+-    var isolateVoice: Boolean get() = bool("sana_isolate_voice", false); set(v) = put("sana_isolate_voice", v)
+-    var mediaGuard: Boolean get() = bool("sana_media_guard", true); set(v) = put("sana_media_guard", v)
++    var isolateVoice: Boolean get() = bool("sana_isolate_voice_v2", true); set(v) = put("sana_isolate_voice_v2", v)
++    var mediaGuard: Boolean get() = bool("sana_media_guard_v2", false); set(v) = put("sana_media_guard_v2", v)
+     var liveMicSource: String get() = str("live_mic_source", "mic"); set(v) = put("live_mic_source", v)
+     var chatGptModel: String get() = str("chatgpt_model", ChatGptAuth.DEFAULT_MODEL); set(v) = put("chatgpt_model", v)
+     /** The model list from the last sign-in or refresh, as JSON (see ChatGptModelInfo). */
+@@ -115,11 +115,11 @@ class Prefs(context: Context) {
+     var persistentWakeArmedAt: Long get() = long("persistent_wake_armed_at", 0L); set(v) = put("persistent_wake_armed_at", v)
+     var wakeStopReason: String get() = str("wake_stop_reason", ""); set(v) = put("wake_stop_reason", v)
+     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
+-    var languages: String get() = str("languages", "en-US,ar-JO"); set(v) = put("languages", v)
++    var languages: String get() = str("languages_v2", "ar-JO,en-US,fr-FR,de-DE,es-ES,tr-TR"); set(v) = put("languages_v2", v)
+     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
+     var languageMode: String
+-        get() = VoiceLanguages.normalize(sp.getString("language_mode", null) ?: "auto")
+-        set(v) = put("language_mode", VoiceLanguages.normalize(v))
++        get() = VoiceLanguages.normalize(sp.getString("language_mode_v2", null) ?: "auto")
++        set(v) = put("language_mode_v2", VoiceLanguages.normalize(v))
+     val language get() = languageList.first()
+     val languageList get() = languages.split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("en-US", "ar-JO") }
+     var onDeviceSpeech: Boolean get() = bool("on_device_speech", true); set(v) = put("on_device_speech", v)
+diff --git a/android/app/src/main/java/app/phonedive/QuickCommand.kt b/android/app/src/main/java/app/phonedive/QuickCommand.kt
+index 880c0f6..66978d7 100644
+--- a/android/app/src/main/java/app/phonedive/QuickCommand.kt
++++ b/android/app/src/main/java/app/phonedive/QuickCommand.kt
+@@ -55,11 +55,11 @@ object QuickCommandMatcher {
+         ),
+         QuickCommand.ScrollDown to setOf(
+             "scroll down", "swipe down", "page down", "down",
+-            "انزل", "انزل لتحت", "مرر لتحت", "لتحت",
++            "انزل", "انزل تحت", "انزل لتحت", "الريل التالي", "الريل اللي بعده", "next reel", "مرر لتحت", "لتحت",
+         ),
+         QuickCommand.ScrollUp to setOf(
+             "scroll up", "swipe up", "page up", "up",
+-            "اطلع", "اطلع لفوق", "مرر لفوق", "لفوق",
++            "اطلع", "اطلع فوق", "اطلع لفوق", "الريل السابق", "previous reel", "مرر لفوق", "لفوق",
+         ),
+         QuickCommand.CloseApp to setOf(
+             "close it", "close this", "close this app", "close the app", "close app",
+diff --git a/android/app/src/main/java/app/phonedive/SanaConnectivity.kt b/android/app/src/main/java/app/phonedive/SanaConnectivity.kt
+new file mode 100644
+index 0000000..58122f6
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/SanaConnectivity.kt
+@@ -0,0 +1,14 @@
++package app.phonedive
++
++import android.content.Context
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
++
++internal object SanaConnectivity {
++    fun online(context: Context): Boolean = runCatching {
++        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
++        val network = cm.activeNetwork ?: return false
++        val caps = cm.getNetworkCapabilities(network) ?: return false
++        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
++    }.getOrDefault(false)
++}
+diff --git a/android/app/src/main/java/app/phonedive/SanaWakeAliases.kt b/android/app/src/main/java/app/phonedive/SanaWakeAliases.kt
+new file mode 100644
+index 0000000..35160be
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/SanaWakeAliases.kt
+@@ -0,0 +1,8 @@
++package app.phonedive
++
++/** Explicit phrases for the fixed Sana identity. Each pronunciation is independently enrolled. */
++internal object SanaWakeAliases {
++    val phrases = listOf("يا سنا", "هاي سنا", "Hey Sana")
++    fun index(text: String): Int = phrases.indexOfFirst { Words.norm(it) == Words.norm(text) }
++    fun accepted(text: String): Boolean = index(text) >= 0
++}
+diff --git a/android/app/src/main/java/app/phonedive/Transcriber.kt b/android/app/src/main/java/app/phonedive/Transcriber.kt
+index 11f7061..86e2004 100644
+--- a/android/app/src/main/java/app/phonedive/Transcriber.kt
++++ b/android/app/src/main/java/app/phonedive/Transcriber.kt
+@@ -554,7 +554,7 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs,
+         for (attempt in 0 until 6) {
+             if (!r.alive) return null
+             val rec = runCatching {
+-                AudioRecord(if (Prefs(context).isolateVoice) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
++                AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                     AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, SileroVad.FRAME * 16))
+             }.getOrNull()
+             if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
+diff --git a/android/app/src/main/java/app/phonedive/TtsEngine.kt b/android/app/src/main/java/app/phonedive/TtsEngine.kt
+index df34a0a..8b7b8bb 100644
+--- a/android/app/src/main/java/app/phonedive/TtsEngine.kt
++++ b/android/app/src/main/java/app/phonedive/TtsEngine.kt
+@@ -90,7 +90,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
+         stop()
+         speaking = true
+         onDone = after
+-        val useGemini = (mode == "gemini_tts" || (force && prefs.geminiKey != null)) && !prefs.geminiKey.isNullOrBlank()
++        val useGemini = SanaConnectivity.online(context) && (mode == "gemini_tts" || (force && prefs.geminiKey != null)) && !prefs.geminiKey.isNullOrBlank()
+         if (useGemini) {
+             playJob = scope.launch {
+                 val ok = speakGemini(text)
+diff --git a/android/app/src/main/java/app/phonedive/WakeProfileStore.kt b/android/app/src/main/java/app/phonedive/WakeProfileStore.kt
+index cf9730a..96d381e 100644
+--- a/android/app/src/main/java/app/phonedive/WakeProfileStore.kt
++++ b/android/app/src/main/java/app/phonedive/WakeProfileStore.kt
+@@ -8,23 +8,34 @@ import java.io.File
+ 
+ internal data class WakeProfile(val phrase: String, val samples: List<Array<FloatArray>>, val threshold: Double)
+ internal object WakeProfileStore {
+-    private fun file(context: Context) = AtomicFile(File(context.filesDir,"wake-profile-v2.json"))
+-    fun load(context: Context): WakeProfile? = runCatching {
+-        val obj=JSONObject(String(file(context).readFully(), Charsets.UTF_8)); val arr=obj.getJSONArray("samples")
++    private fun legacy(context: Context) = AtomicFile(File(context.filesDir, "wake-profile-v2.json"))
++    private fun file(context: Context, index: Int) = AtomicFile(File(context.filesDir, "sana-wake-$index.json"))
++    fun load(context: Context): WakeProfile? = loadAll(context).firstOrNull()
++    fun loadAll(context: Context): List<WakeProfile> {
++        val old = read(legacy(context))
++        return SanaWakeAliases.phrases.indices.mapNotNull { i ->
++            read(file(context, i))?.takeIf { SanaWakeAliases.index(it.phrase) == i }
++                ?: old?.takeIf { SanaWakeAliases.index(it.phrase) == i }
++        }
++    }
++    private fun read(source: AtomicFile): WakeProfile? = runCatching {
++        val obj=JSONObject(String(source.readFully(), Charsets.UTF_8)); val arr=obj.getJSONArray("samples")
+         if(arr.length()!=3) return null
+         val templates=(0 until arr.length()).map { i -> val sample=arr.getJSONArray(i); require(sample.length() in 8..150); Array(sample.length()){j->val frame=sample.getJSONArray(j); require(frame.length()==WakeAcoustics.DIM); FloatArray(frame.length()){k->frame.getDouble(k).toFloat().also{require(it.isFinite())}}} }
+         val threshold=obj.getDouble("threshold"); require(threshold in 0.22..0.48)
+         val phrase=obj.getString("phrase")
+-        if (Words.norm(phrase) in setOf("يا ملك", "يا ابو ملك", "hey jarvis")) return null
++        if (!SanaWakeAliases.accepted(phrase)) return null
+         WakeProfile(phrase,templates,threshold)
+     }.getOrNull()
+     fun save(context:Context,profile:WakeProfile):Boolean {
+         val data=JSONObject().put("phrase",profile.phrase).put("threshold",profile.threshold).put("samples",JSONArray().apply{
+             profile.samples.forEach{sample->put(JSONArray().apply{sample.forEach{frame->put(JSONArray().apply{frame.forEach{put(it.toDouble())}})}})}
+         }).toString().toByteArray(Charsets.UTF_8)
+-        val f=file(context)
++        val index = SanaWakeAliases.index(profile.phrase)
++        if (index < 0) return false
++        val f=file(context,index)
+         val out=runCatching{f.startWrite()}.getOrNull()?:return false
+         return try{out.write(data);f.finishWrite(out);true}catch(_:Exception){f.failWrite(out);false}
+     }
+-    fun clear(context: Context) { file(context).delete() }
++    fun clear(context: Context) { legacy(context).delete(); SanaWakeAliases.phrases.indices.forEach { file(context, it).delete() } }
+ }
+diff --git a/android/app/src/main/java/app/phonedive/WakeTrainingDialog.kt b/android/app/src/main/java/app/phonedive/WakeTrainingDialog.kt
+index 9fba97c..9ef18d0 100644
+--- a/android/app/src/main/java/app/phonedive/WakeTrainingDialog.kt
++++ b/android/app/src/main/java/app/phonedive/WakeTrainingDialog.kt
+@@ -19,12 +19,13 @@ internal object WakeTrainingDialog {
+             Toast.makeText(activity,R.string.voice_mic_missing,Toast.LENGTH_LONG).show();return
+         }
+         AgentService.instance?.endSession("wake training")
+-        val existing=WakeProfileStore.load(activity)
++        val enrolled=WakeProfileStore.loadAll(activity)
++        val nextPhrase=SanaWakeAliases.phrases.firstOrNull { phrase -> enrolled.none { SanaWakeAliases.index(it.phrase)==SanaWakeAliases.index(phrase) } } ?: SanaWakeAliases.phrases.first()
+         val main=Handler(Looper.getMainLooper());val capture=WakeAudioCapture(activity);val samples=mutableListOf<Array<FloatArray>>()
+         val d=activity.resources.displayMetrics.density; fun px(v:Int)=(v*d).toInt()
+         val content=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL;setPadding(px(22),px(10),px(22),px(8))}
+-        val input=EditText(activity).apply{setSingleLine();setText(existing?.phrase?.takeUnless { Words.norm(it) in setOf("يا ملك", "يا ابو ملك") } ?: "يا سنا");hint=activity.getString(R.string.wake_train_phrase);setTextColor(DivePalette.INK);setHintTextColor(DivePalette.MUTED);background=diveFieldDrawable(d);setPadding(px(14),px(12),px(14),px(12))}
+-        val note=TextView(activity).apply{text=activity.getString(R.string.wake_train_intro);textSize=14f;setTextColor(DivePalette.DETAIL);setPadding(0,px(12),0,px(10))}
++        val input=EditText(activity).apply{setSingleLine();setText(nextPhrase);hint=activity.getString(R.string.wake_train_phrase);setTextColor(DivePalette.INK);setHintTextColor(DivePalette.MUTED);background=diveFieldDrawable(d);setPadding(px(14),px(12),px(14),px(12))}
++        val note=TextView(activity).apply{text=activity.getString(R.string.wake_train_intro)+"\n"+SanaWakeAliases.phrases.joinToString(" / ")+"\n"+enrolled.joinToString(" ✓  ") { it.phrase };textSize=14f;setTextColor(DivePalette.DETAIL);setPadding(0,px(12),0,px(10))}
+         val status=TextView(activity).apply{text=activity.getString(R.string.wake_train_count,0);textSize=15f;setTextColor(DivePalette.INK)}
+         val record=Button(activity).apply{text=activity.getString(R.string.wake_train_record);isAllCaps=false;setTextColor(Color.WHITE);background=diveGradientPill(d,DivePalette.SKY_START,DivePalette.SKY_DEEP)}
+         val meter=ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal).apply{max=90;progress=0}
+@@ -41,7 +42,7 @@ internal object WakeTrainingDialog {
+             reset.setOnClickListener{resetNew()}
+             record.setOnClickListener {
+                 val text=input.text.toString().trim()
+-                if(text.length !in 2..48){input.error=activity.getString(R.string.wake_train_phrase);return@setOnClickListener}
++                if(!SanaWakeAliases.accepted(text)){input.error=SanaWakeAliases.phrases.joinToString(" / ");return@setOnClickListener}
+                 if(samples.size>=3||capture.active)return@setOnClickListener
+                 input.isEnabled=false;record.isEnabled=false;save.isEnabled=false;reset.isEnabled=false
+                 activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+diff --git a/android/app/src/main/res/values-ar/strings.xml b/android/app/src/main/res/values-ar/strings.xml
+index 5fdd1a0..ce06aa4 100644
+--- a/android/app/src/main/res/values-ar/strings.xml
++++ b/android/app/src/main/res/values-ar/strings.xml
+@@ -455,7 +455,7 @@
+     <string name="wake_ar_unavailable">درّب كلمة النداء من الإعدادات أولًا، أو اضغط للتحدث.</string>
+     <string name="wake_train_title">تدريب كلمة النداء</string>
+     <string name="wake_train_phrase">كلمة النداء التي تختارها</string>
+-    <string name="wake_train_intro">اكتب أي نداء وسجله ثلاث مرات في مكان هادئ. اضغط تسجيل وانطق النداء فقط. تبقى الخصائص الصوتية على الهاتف ولا يتم حفظ الصوت الخام.</string>
++    <string name="wake_train_intro">اختَر أحد النداءات الثلاثة وسجّله ثلاث مرات بمكان هادئ. افتح التدريب مرة أخرى لتسجيل النداء التالي؛ تبقى النداءات السابقة محفوظة. تُحفظ الخصائص الصوتية محليًا فقط.</string>
+     <string name="wake_train_count">العينات: %1$d / 3</string>
+     <string name="wake_train_record">تسجيل عينة</string>
+     <string name="wake_train_speak">انطق كلمة النداء الآن ثم اسكت.</string>
+@@ -493,9 +493,9 @@
+     <string name="journal_delete_question">حذف هذه الملاحظة؟</string>
+     <string name="wake_train_silenced">أندرويد كتم المايك. أوقف الجلسات الصوتية الأخرى، وافصل البلوتوث إذا لزم، ثم جرّب.</string>
+     <string name="voice_isolation_title">عزل صوت المايك</string>
+-    <string name="voice_isolation_hint">يسمع من المايك مع تقليل الصدى والضجيج إذا دعم الجهاز ذلك، وخفض صوت الوسائط مؤقتًا أثناء الطلب الصوتي. لا يضمن عزل شخص واحد بالكامل.</string>
+-    <string name="media_guard_title">حماية من صوت الفيديوهات</string>
+-    <string name="media_guard_hint">يطلب من الوسائط التوقف مؤقتًا أثناء طلب صوتي. إذا استمر تشغيلها، يكتم بث المايك حتى يتوقف الصوت.</string>
++    <string name="voice_isolation_hint">يستخدم المايك مع تقليل الصدى والضجيج إذا دعمه الجهاز، دون تغيير صوت الفيديو. لا يضمن فصل صوت واحد تمامًا.</string>
++    <string name="media_guard_title">اختياري: إيقاف الاستماع أثناء الوسائط</string>
++    <string name="media_guard_hint">متوقف افتراضيًا. عند تفعيله يتوقف إدخال المايك أثناء تشغيل الوسائط المسموعة دون طلب تغيير مستوى الصوت.</string>
+     <string name="media_guard_paused">أوقف الفيديو مؤقتًا للتحدث مع سَنا.</string>
+     <string name="focus_title">التركيز: حظر التطبيقات</string>
+     <string name="focus_choose">اختيار التطبيقات المحظورة</string>
+@@ -509,4 +509,5 @@
+     <string name="focus_screen_hint">أنت اخترت تقييد هذا التطبيق. يمكنك العودة أو إلغاء الحظر في أي وقت.</string>
+     <string name="focus_home">العودة للرئيسية</string>
+     <string name="focus_remove">إلغاء الحظر</string>
++    <string name="sana_offline_help">أنت غير متصل بالإنترنت. بقدر أفتح التطبيقات وأمرر الشاشة وأحسب وأجاوب عن الجهاز وأحفظ ملاحظاتك محليًا. هالطلب بحاجة لاتصال.</string>
+ </resources>
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 7880292..39dc7a0 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -455,7 +455,7 @@
+     <string name="wake_ar_unavailable">Train your wake phrase in Settings first, or tap to talk.</string>
+     <string name="wake_train_title">Train wake phrase</string>
+     <string name="wake_train_phrase">Your wake phrase</string>
+-    <string name="wake_train_intro">Enter any phrase, then record it three times in a quiet place. Press Record and speak only that phrase. Acoustic features stay on this phone; no raw audio is saved.</string>
++    <string name="wake_train_intro">Choose one of the three shown calls and record it three times in a quiet place. Reopen training for the next call; enrolled calls are retained. Only local acoustic features are stored.</string>
+     <string name="wake_train_count">Samples: %1$d / 3</string>
+     <string name="wake_train_record">Record a sample</string>
+     <string name="wake_train_speak">Say your phrase now, then pause.</string>
+@@ -493,9 +493,9 @@
+     <string name="journal_delete_question">Delete this note?</string>
+     <string name="wake_train_silenced">Android muted this microphone. Close other voice sessions, disconnect Bluetooth if needed, and retry.</string>
+     <string name="voice_isolation_title">Voice isolation</string>
+-    <string name="voice_isolation_hint">Use the physical microphone, echo and noise reduction when supported, and temporarily lower media audio during a spoken request. Not guaranteed to isolate a single person.</string>
+-    <string name="media_guard_title">Protect against video audio</string>
+-    <string name="media_guard_hint">Requests that other media pause during a voice request. If media keeps playing, microphone audio is muted until playback stops.</string>
++    <string name="voice_isolation_hint">Use the physical microphone and supported echo/noise reduction, without changing video volume. Not guaranteed to separate one voice from media.</string>
++    <string name="media_guard_title">Optional: pause listening during media</string>
++    <string name="media_guard_hint">Off by default. When enabled, Sana pauses microphone input during audible playback; it never requests a change to media volume.</string>
+     <string name="media_guard_paused">Pause the video to speak to Sana.</string>
+     <string name="focus_title">Focus: app limits</string>
+     <string name="focus_choose">Choose apps to block</string>
+@@ -509,4 +509,5 @@
+     <string name="focus_screen_hint">You chose to restrict this app. Leave it or remove the restriction anytime.</string>
+     <string name="focus_home">Return home</string>
+     <string name="focus_remove">Remove restriction</string>
++    <string name="sana_offline_help">Offline: I can open apps, scroll, answer device and calculation questions, manage local notes and focus limits. This request needs a connection.</string>
+ </resources>
+diff --git a/android/app/src/test/java/app/phonedive/MalakPhraseTest.kt b/android/app/src/test/java/app/phonedive/MalakPhraseTest.kt
+index 6454c1b..f5ce82f 100644
+--- a/android/app/src/test/java/app/phonedive/MalakPhraseTest.kt
++++ b/android/app/src/test/java/app/phonedive/MalakPhraseTest.kt
+@@ -1,12 +1,30 @@
+ package app.phonedive
+-import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertTrue
++import org.junit.Assert.*
+ import org.junit.Test
++
+ class MalakPhraseTest {
+-    @Test fun exactArabicNames() {
+-        listOf("يا مَلَك", "يا أبو ملك", "يا ابو ملك!", "يا ملك؟").forEach { assertTrue(it, MalakPhrase.matches(it)) }
++    @Test fun exactSanaCalls() {
++        listOf("يا سَنا", "هاي سنا!", "Hey Sana", "HEY SANA?").forEach {
++            assertTrue(it, SanaWakeAliases.accepted(it))
++        }
++        assertEquals(0, SanaWakeAliases.index("يا سَنا"))
++        assertEquals(1, SanaWakeAliases.index("هاي سنا!"))
++        assertEquals(2, SanaWakeAliases.index("Hey Sana"))
+     }
+     @Test fun rejectIncidentalSpeech() {
+-        listOf("ملك", "أبو ملك", "يا ملك افتح واتساب", "سلم لي على ابو ملك", "Hey Jarvis", "").forEach { assertFalse(it, MalakPhrase.matches(it)) }
++        listOf("سنا", "يا ملك", "يا سنا افتح واتساب", "سلم لي على سنا", "Hey Jarvis", "").forEach {
++            assertFalse(it, SanaWakeAliases.accepted(it))
++        }
++    }
++    @Test fun reelsExactOnly() {
++        assertEquals(QuickCommand.ScrollDown, QuickCommandMatcher.match("انزل تحت"))
++        assertEquals(QuickCommand.ScrollDown, QuickCommandMatcher.match("الريل اللي بعده"))
++        assertEquals(QuickCommand.ScrollUp, QuickCommandMatcher.match("الريل السابق"))
++        assertNull(QuickCommandMatcher.match("انزل تحت وحط لايك"))
++        assertNull(QuickCommandMatcher.match("لا تنزل تحت"))
++    }
++    @Test fun jordanianLocale() {
++        assertEquals("ar-JO", VoiceLanguages.bcp47Locale("ar"))
++        assertEquals("fr-FR", VoiceLanguages.bcp47Locale("fr"))
+     }
+ }
+diff --git a/docs/malak-release.md b/docs/malak-release.md
+index 845c71a..9664ae7 100644
+--- a/docs/malak-release.md
++++ b/docs/malak-release.md
+@@ -66,3 +66,12 @@ commands also work. Test on the physical phone before relying on a workflow.
+ - Local app limits: select third-party launchable apps in settings or give an explicit exact-label block/unblock command. Requires the already authorized accessibility service. Local restriction page has an immediate removal option, no device administrator, no system-app lockout and no hidden overlays. No lock-screen control.
+ - Preserves private encrypted journal, memory, opt-in direct named WhatsApp messages, prior provider integrations and the same package/signing identity. Existing enrolled old brand phrase must be trained again; arbitrary custom phrases are retained. Claude requires its separately running bridge.
+ - CI validation is not evidence of real hardware microphone, focus or accessibility behavior. Before relying on the app, test quiet audio and video playback, lock/unlock five times, one app block/unblock, exact named messaging, and check diagnostic route; no bank or other sensitive app automation.
++
++
++## Sana 1.0.14 — phase 1: reliability
++- Retains app ID and signing key. Voice language defaults to auto (Jordanian Arabic, English, French, German, Spanish, Turkish) with device recognizer language-pack support varying by phone.
++- Local enrollment supports independently trained **يا سنا**, **هاي سنا**, and **Hey Sana**. Three examples per call; a prior compatible Sana profile is retained. No automatic speaker authentication.
++- Microphone processing uses physical MIC with supported echo/noise processing by default; no media-audio focus request from the recorder. Optional media guard is off by default and only pauses input if explicitly enabled. Speaker leakage is still possible; device test required.
++- Live failure closes the stale client, re-arms keyword, temporarily avoids retrying a broken/limited engine, and never automatically replays an action. An explicitly configured backup can handle a subsequent request. A working Android language pack is needed for offline speech.
++- Local typed device answers/actions are resolved before opening a Live connection; requested unrecognized online actions report offline state rather than sending to cloud. New Reels scroll shorthand is exact, not speculative.
++- Next phases (not implemented in this release): richer local routines and scheduling, wallet / opt-in transaction parsing, history UI and mascot, additional control integrations.
