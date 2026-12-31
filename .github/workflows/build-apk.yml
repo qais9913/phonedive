@@ -19,19 +19,19 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Apply exact locally tested wallet reconciliation
+      - name: Apply exact locally tested fixed wake patch
         run: |
           set -euo pipefail
-          echo 'ac9b25f6cd61cfda2758157d4ad9f8acefd29acdf40a0f164929ca085fed4abe  sana-v9-wallet.patch' | sha256sum -c -
-          if [ ! -f android/app/src/main/java/app/phonedive/SanaReconcile.kt ]; then
-            git apply --check --binary sana-v9-wallet.patch
-            git apply --binary sana-v9-wallet.patch
+          echo 'cd37ff09e8062f9d0cd76eb4d74625c64ad12cb3bd37849029a412c2a39f4cac  sana-v10-fixed-wake.patch' | sha256sum -c -
+          if [ ! -f android/app/src/main/java/app/phonedive/SanaWakeRecognizer.kt ]; then
+            git apply --check --binary sana-v10-fixed-wake.patch
+            git apply --binary sana-v10-fixed-wake.patch
           fi
           git diff --check
           grep -F '516d9e687f07d2718164b5485f2da17008e5a1d6371991dfbc049246f0730d05' docs/sana-personal-signing.md
           grep -F 'applicationId = "app.sana.personal"' android/app/build.gradle.kts
-          grep -F 'versionName = "1.0.17"' android/app/build.gradle.kts
-          grep -F 'versionCode = 19' android/app/build.gradle.kts
+          grep -F 'versionName = "1.0.18"' android/app/build.gradle.kts
+          grep -F 'versionCode = 20' android/app/build.gradle.kts
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -39,6 +39,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+      - name: Fetch verified offline wake dependencies
+        run: bash android/scripts/fetch-sana-wake.sh
       - name: Build and test independent candidate
         working-directory: android
         run: |
@@ -48,21 +50,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p preview
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Sana-Personal-1.0.17-unsigned.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Sana-Personal-1.0.18-unsigned.apk
           aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
-          "$aapt" dump badging preview/Sana-Personal-1.0.17-unsigned.apk > preview/package-info.txt
-          grep -F "package: name='app.sana.personal' versionCode='19' versionName='1.0.17'" preview/package-info.txt
-          (cd preview && sha256sum Sana-Personal-1.0.17-unsigned.apk package-info.txt > SHA256SUMS)
+          "$aapt" dump badging preview/Sana-Personal-1.0.18-unsigned.apk > preview/package-info.txt
+          grep -F "package: name='app.sana.personal' versionCode='20' versionName='1.0.18'" preview/package-info.txt
+          (cd preview && sha256sum Sana-Personal-1.0.18-unsigned.apk package-info.txt > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: Sana-Personal-1.0.17-unsigned-development-only
+          name: Sana-Personal-1.0.18-unsigned-development-only
           path: preview/
       - name: Save tested source to preview branch
         run: |
-          git add android
+          git add android docs/sana-fixed-wake.md .gitignore
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Sana wallet review and exact notification identity'
+            git commit -m 'Sana fixed offline Arabic wake without training'
             git push origin HEAD:malak-preview
           fi
