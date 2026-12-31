@@ -1,0 +1,429 @@
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index efedeb3..89223be 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         applicationId = "app.sana.personal"
+         minSdk = 30
+         targetSdk = 36
+-        versionCode = 18
+-        versionName = "1.0.16"
++        versionCode = 19
++        versionName = "1.0.17"
+         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
+         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
+diff --git a/android/app/src/main/java/app/phonedive/PhoneBrain.kt b/android/app/src/main/java/app/phonedive/PhoneBrain.kt
+index a4c6470..2d34807 100644
+--- a/android/app/src/main/java/app/phonedive/PhoneBrain.kt
++++ b/android/app/src/main/java/app/phonedive/PhoneBrain.kt
+@@ -55,7 +55,7 @@ class PhoneDiveNotificationService : NotificationListenerService() {
+         val body = big.ifEmpty { extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty() }
+         if (title.isEmpty() && body.isEmpty()) return
+         // Wallet import reads only owner-selected source/sender; financial/OTP content never enters cloud-facing ring.
+-        if (SanaBankImport.handle(this,pkg,title,body,sbn.postTime)) return
++        if (SanaBankImport.handle(this,pkg,title,body,sbn.postTime,sbn.key)) return
+         if (!Prefs(this).phoneBrainEnabled||SanaPrivacy.privateApp(this,pkg)) return
+         val privateContent=Regex("""(?i)\b(bank|account|balance|payment|debited|credited|transaction|wallet|otp|pin|verification|password)\b|مصرف|بنك|رصيد|خصم|حوالة|محفظة|راتب|رمز|كود|تحقق|كلمة السر""")
+         if(privateContent.containsMatchIn(title+" "+body)||SanaBankParser.sensitive(title+" "+body))return
+diff --git a/android/app/src/main/java/app/phonedive/SanaBankImport.kt b/android/app/src/main/java/app/phonedive/SanaBankImport.kt
+index fefc160..00ca5e9 100644
+--- a/android/app/src/main/java/app/phonedive/SanaBankImport.kt
++++ b/android/app/src/main/java/app/phonedive/SanaBankImport.kt
+@@ -18,19 +18,23 @@ internal object SanaBankImport {
+         prefs(ctx).edit().putString("pkg",pkg).putString("sender",title.trim()).putLong("enabledAt",System.currentTimeMillis()).putBoolean("enabled",true).apply()
+     }
+     fun disable(ctx:Context){prefs(ctx).edit().putBoolean("enabled",false).apply()}
+-    fun handle(ctx:Context,pkg:String,title:String,body:String,postedAt:Long):Boolean{
++    fun handle(ctx:Context,pkg:String,title:String,body:String,postedAt:Long,notificationKey:String):Boolean{
+         if(!enabled(ctx)||source(ctx)!=pkg||!sender(ctx).equals(title.trim(),ignoreCase=true))return false
+         if(postedAt<prefs(ctx).getLong("enabledAt",Long.MAX_VALUE))return true
+         val parsed=SanaBankParser.parse(body)?:return true // bank channel is private even when no transaction matches
++        val source=SanaBankParser.fingerprint(pkg,title,body)
++        val event=SanaBankParser.eventFingerprint(pkg,notificationKey,postedAt,source)
+         val row=SanaEntry(kind=parsed.first,title=if(parsed.first==SanaKind.CREDIT)"إيداع من إشعار" else "خصم من إشعار",
+-            at=postedAt.coerceAtLeast(1),fils=parsed.second,source=SanaBankParser.fingerprint(pkg,title,body))
+-        if(SanaVault(ctx).put(row)){
++            at=postedAt.coerceAtLeast(1),fils=parsed.second,source=source,eventIds=listOf(event))
++        val outcome=SanaVault(ctx).putMoney(row)
++        if(outcome==SanaMoneyOutcome.RECORDED||outcome==SanaMoneyOutcome.REVIEW){
+             val nm=ctx.getSystemService(NotificationManager::class.java)
+             val channel="sana.wallet.import"
+             nm?.createNotificationChannel(NotificationChannel(channel,"Sana wallet",NotificationManager.IMPORTANCE_DEFAULT))
+             val pi=PendingIntent.getActivity(ctx,250,Intent(ctx,SanaHubActivity::class.java).putExtra("page","wallet").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+             runCatching{nm?.notify(250,Notification.Builder(ctx,channel).setSmallIcon(android.R.drawable.ic_dialog_info)
+-                .setContentTitle("سَنا • المحفظة الخاصة").setContentText("تم تسجيل عملية. يمكنك إضافة ملاحظة أو تصحيحها.")
++                .setContentTitle("سَنا • المحفظة الخاصة").setContentText(if(outcome==SanaMoneyOutcome.REVIEW)
++                    "عملية تحتاج مطابقة. لم تُحتسب مرتين." else "تم تسجيل عملية. يمكنك إضافة ملاحظة أو تصحيحها.")
+                 .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(pi).build())}
+         }
+         return true
+diff --git a/android/app/src/main/java/app/phonedive/SanaHubActivity.kt b/android/app/src/main/java/app/phonedive/SanaHubActivity.kt
+index 04e07d6..34fb643 100644
+--- a/android/app/src/main/java/app/phonedive/SanaHubActivity.kt
++++ b/android/app/src/main/java/app/phonedive/SanaHubActivity.kt
+@@ -125,13 +125,41 @@ class SanaHubActivity:Activity(){
+         val all=rows()?:return
+         val entries=all.filter{it.kind==SanaKind.CREDIT||it.kind==SanaKind.DEBIT}
+         root.addView(text(SanaMoney.display(SanaMoney.balance(entries)),32f,accent,true))
+-        block(t("رصيد السجل فقط، وليس رصيد البنك الحقيقي. الإشعارات الغامضة لا تسجل تلقائيًا.","Ledger balance, not live bank balance. Ambiguous notifications are ignored."))
++        block(t("هذا رصيد السجل المؤكد فقط، وليس رصيد البنك الحقيقي. العمليات المشتبه بتطابقها تبقى للمراجعة دون احتسابها مرتين.","Confirmed ledger balance, not live bank balance. Possible matches remain pending until reviewed."))
+         button(t("إضافة دخل","Add income")){moneyDialog(SanaKind.CREDIT)}
+         button(t("إضافة مصروف","Add expense")){moneyDialog(SanaKind.DEBIT)}
+         block(t("بالصوت: نزل لي راتب 300، أو سددت 12.50 : فاتورة. سجّل المبلغ بالدينار الأردني.","Voice: income 300 or expense 12.50 : bill. Amounts in JOD."))
+         button(if(SanaBankImport.enabled(this))t("استيراد بنكي مفعل • تعديل المصدر","Bank import enabled • change source") else t("ربط إشعار بنكي محدد","Select transaction notification source")){bankSource()}
+         if(SanaBankImport.enabled(this))button(t("وقف الاستيراد التلقائي","Disable auto-import")){SanaBankImport.disable(this);render()}
+-        entries.take(100).forEach{entry(it,(if(it.kind==SanaKind.CREDIT)"+ " else "− ")+SanaMoney.display(it.fils)+"  •  "+date(it.at))}
++        val pending=entries.filter{it.review}
++        if(pending.isNotEmpty()){
++            heading(t("عمليات للمطابقة","Transactions to review")+" ("+pending.size+")")
++            pending.forEach{row->
++                entry(row,t("لم تُحتسب بعد","Not counted yet")+"  •  "+walletDetail(row))
++                button(t("مراجعة ومطابقة العملية","Review transaction")){reviewMoney(row.id)}
++            }
++            heading(t("العمليات المؤكدة","Confirmed transactions"))
++        }
++        entries.filterNot{it.review}.take(100).forEach{entry(it,walletDetail(it))}
++    }
++    private fun walletDetail(row:SanaEntry)=(if(row.kind==SanaKind.CREDIT)"+ " else "− ")+
++        SanaMoney.display(row.fils)+"  •  "+date(row.at)+if(row.text.isBlank())"" else "\n"+row.text
++    private fun reviewMoney(id:String){
++        val all=rows()?:return
++        val pending=all.singleOrNull{it.id==id&&it.review&&it.money()}?:return
++        val matches=SanaReconcile.candidates(all,pending)
++        val choices=(matches.map{t("مطابقة مع: ","Match with: ")+it.title+" • "+walletDetail(it)}+
++            t("عملية مستقلة، احتسبها","Separate transaction, count it")).toTypedArray()
++        AlertDialog.Builder(this).setTitle(t("هل هذه العملية نفسها؟","Is this the same transaction?"))
++            .setItems(choices){_,i->
++                val match=matches.getOrNull(i)
++                val explanation=if(match==null)t("سيُحتسب هذا المبلغ كعملية أخرى.","Count this as another transaction.")
++                    else t("ستُحسب العملية مرة واحدة مع الاحتفاظ بالملاحظات.","Count once and retain notes.")
++                AlertDialog.Builder(this).setMessage(explanation).setPositiveButton(t("تأكيد","Confirm")){_,_->
++                    if(vault.resolveMoney(id,match?.id))render()
++                    else message(t("تعذرت المطابقة؛ قد تكون نسخة من نفس الإشعار أو تغير السجل. راجع المحفظة.","Could not resolve; it may be an exact replay or the ledger changed. Review the wallet."))
++                }.setNegativeButton(android.R.string.cancel,null).show()
++            }.setNegativeButton(android.R.string.cancel,null).show()
+     }
+     private fun moneyDialog(kind:SanaKind){
+         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),0,dp(18),0)}
+@@ -141,7 +169,13 @@ class SanaHubActivity:Activity(){
+         AlertDialog.Builder(this).setTitle(t("إضافة قيد","Add entry")).setView(box).setPositiveButton(t("حفظ","Save")){_,_->
+             val value=SanaMoney.parse(amount.text.toString())
+             val label=note.text.toString().trim().take(200).ifBlank{if(kind==SanaKind.CREDIT)t("دخل","Income")else t("مصروف","Expense")}
+-            if(value!=null&&!SanaBankParser.sensitive(label)&&vault.put(SanaEntry(kind=kind,title=label,fils=value)))render()else message(t("المبلغ أو الملاحظة غير صالحة","Invalid amount or note"))
++            if(value==null||SanaBankParser.sensitive(label)){message(t("المبلغ أو الملاحظة غير صالحة","Invalid amount or note"));return@setPositiveButton}
++            when(vault.putMoney(SanaEntry(kind=kind,title=label,fils=value))){
++                SanaMoneyOutcome.RECORDED->render()
++                SanaMoneyOutcome.REVIEW->{render();message(t("في عملية مشابهة محفوظة للمراجعة، لم يُحتسب المبلغ مرة ثانية.","Similar transaction saved for review, not counted twice."))}
++                SanaMoneyOutcome.DUPLICATE->message(t("العملية مسجلة من قبل","Already recorded"))
++                SanaMoneyOutcome.FAILED->message(t("تعذر الحفظ","Save failed"))
++            }
+         }.setNegativeButton(android.R.string.cancel,null).show()
+     }
+     private fun bankSource(){
+diff --git a/android/app/src/main/java/app/phonedive/SanaPersonal.kt b/android/app/src/main/java/app/phonedive/SanaPersonal.kt
+index 85035c8..4f8f81b 100644
+--- a/android/app/src/main/java/app/phonedive/SanaPersonal.kt
++++ b/android/app/src/main/java/app/phonedive/SanaPersonal.kt
+@@ -97,9 +97,12 @@ internal object SanaPersonal {
+         val vault=SanaVault(svc)
+         return when(request){
+             is SanaRequest.Money->{
+-                val saved=vault.put(SanaEntry(kind=request.kind,title=request.note,fils=request.fils))
+-                if(saved)result(ar,"سجلت العملية بالمحفظة: ","Recorded in wallet: ")+SanaMoney.display(request.fils)
+-                else result(ar,"تعذر الحفظ.","Could not save.")
++                when(vault.putMoney(SanaEntry(kind=request.kind,title=request.note,fils=request.fils))){
++                    SanaMoneyOutcome.RECORDED->result(ar,"سجلت العملية بالمحفظة: ","Recorded in wallet: ")+SanaMoney.display(request.fils)
++                    SanaMoneyOutcome.REVIEW->result(ar,"في قيد مشابه. حفظتها للمطابقة بالمحفظة وما حسبتها مرة ثانية.","Similar entry found. Saved for wallet review, not counted twice.")
++                    SanaMoneyOutcome.DUPLICATE->result(ar,"العملية مسجلة من قبل.","Already recorded.")
++                    SanaMoneyOutcome.FAILED->result(ar,"تعذر الحفظ.","Could not save.")
++                }
+             }
+             is SanaRequest.Save->if(vault.put(SanaEntry(kind=request.kind,title=request.title,text=request.text)))
+                 result(ar,"تم الحفظ محليًا.","Saved locally.") else result(ar,"تعذر الحفظ.","Could not save.")
+diff --git a/android/app/src/main/java/app/phonedive/SanaReconcile.kt b/android/app/src/main/java/app/phonedive/SanaReconcile.kt
+new file mode 100644
+index 0000000..b6f1283
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/SanaReconcile.kt
+@@ -0,0 +1,60 @@
++package app.phonedive
++
++/** A conservative local ledger: uncertain matches stay visible and uncounted until reviewed by the owner. */
++internal enum class SanaMoneyOutcome { RECORDED, REVIEW, DUPLICATE, FAILED }
++internal data class SanaAdmission(val outcome:SanaMoneyOutcome,val row:SanaEntry?=null)
++
++internal object SanaReconcile {
++    private const val MATCH_MS=10*60*1000L
++    private fun near(a:Long,b:Long)=kotlin.math.abs(a-b)<=MATCH_MS
++
++    fun candidates(rows:List<SanaEntry>,entry:SanaEntry):List<SanaEntry> = rows.filter{other->
++        other.id!=entry.id && other.money() && !other.review && other.kind==entry.kind && other.fils==entry.fils &&
++            (other.eventIds.any{it in entry.eventIds} ||
++                (near(other.at,entry.at) && (
++                    // A bank alert may be the receipt for one manually reported operation.
++                    other.source.isBlank()!=entry.source.isBlank() ||
++                    // Identical notification contents with different occurrence identities may be separate operations.
++                    other.source.isNotBlank() && other.source==entry.source
++                )))
++    }.sortedBy{ kotlin.math.abs(it.at-entry.at) }
++
++    fun admit(rows:List<SanaEntry>,entry:SanaEntry,matchPool:List<SanaEntry> = rows):SanaAdmission{
++        if(!entry.money()||!entry.valid()||rows.any{it.id==entry.id})return SanaAdmission(SanaMoneyOutcome.FAILED)
++        val known=rows.flatMap{it.eventIds}.toSet()
++        if(entry.eventIds.isNotEmpty()&&entry.eventIds.all{it in known})
++            return SanaAdmission(SanaMoneyOutcome.DUPLICATE)
++        val pending=entry.review||entry.eventIds.any{it in known}||candidates(matchPool,entry).isNotEmpty()
++        return SanaAdmission(if(pending)SanaMoneyOutcome.REVIEW else SanaMoneyOutcome.RECORDED,entry.copy(review=pending))
++    }
++
++    /** After explicit review, either count as a separate operation or combine two matching records.
++     * Keep the user's label and every hashed bank event identity, so an exact replay is still suppressed.
++     */
++    fun resolve(rows:List<SanaEntry>,reviewId:String,matchId:String?):List<SanaEntry>?{
++        val pending=rows.singleOrNull{it.id==reviewId&&it.money()&&it.review}?:return null
++        if(matchId==null){
++            // An exact overlapping event cannot be counted as a separate operation.
++            val used=rows.filter{it.id!=reviewId}.flatMap{it.eventIds}.toSet()
++            if(pending.eventIds.any{it in used})return null
++            return rows.map{if(it.id==reviewId)it.copy(review=false)else it}
++        }
++        val target=candidates(rows,pending).singleOrNull{it.id==matchId}?:return null
++        val ids=(target.eventIds+pending.eventIds).distinct()
++        if(ids.size>64)return null
++        // An existing human note must win over a generic automatic alert label.
++        val note=if(target.source.isNotBlank()&&pending.source.isBlank())pending else target
++        val generic=setOf("إيداع من إشعار","خصم من إشعار")
++        val other=if(note.id==target.id)pending else target
++        val notes=listOf(note.text,other.title.takeIf{it!=note.title&&it !in generic}.orEmpty(),other.text)
++            .filter{it.isNotBlank()}.distinct().joinToString("\n")
++        // Do not silently lose lengthy notes when merging.
++        if(notes.length>12_000)return null
++        val merged=target.copy(
++            title=note.title, text=notes, source=target.source.ifBlank{pending.source},
++            eventIds=ids, review=false
++        )
++        if(!merged.valid())return null
++        return rows.filterNot{it.id==pending.id}.map{if(it.id==target.id)merged else it}
++    }
++}
+diff --git a/android/app/src/main/java/app/phonedive/SanaVault.kt b/android/app/src/main/java/app/phonedive/SanaVault.kt
+index 5dba85c..55fa9ba 100644
+--- a/android/app/src/main/java/app/phonedive/SanaVault.kt
++++ b/android/app/src/main/java/app/phonedive/SanaVault.kt
+@@ -26,17 +26,24 @@ internal enum class SanaKind { NOTE, LINK, HISTORY, AGENDA, ROUTINE, CREDIT, DEB
+ internal data class SanaEntry(
+     val id: String = UUID.randomUUID().toString(), val kind: SanaKind,
+     val title: String, val text: String = "", val at: Long = System.currentTimeMillis(),
+-    val fils: Long = 0, val source: String = ""
++    val fils: Long = 0, val source: String = "",
++    val eventIds: List<String> = emptyList(), val review: Boolean = false
+ ) {
+     fun valid() = id.length in 1..128 && title.length in 1..200 && text.length <= 12_000 &&
+         at > 0 && fils in 0..100_000_000_000L && source.length <= 128 &&
+-        (kind !in setOf(SanaKind.CREDIT,SanaKind.DEBIT) || fils > 0)
++        (!money() || fils > 0) && (!review || money()) &&
++        eventIds.size <= 64 && eventIds.distinct().size == eventIds.size &&
++        eventIds.all { it.matches(Regex("[0-9a-f]{64}")) } &&
++        (eventIds.isEmpty() || money() && source.isNotBlank())
++    fun money() = kind == SanaKind.CREDIT || kind == SanaKind.DEBIT
+     fun json() = JSONObject().put("id",id).put("kind",kind.name).put("title",title)
+         .put("text",text).put("at",at).put("fils",fils).put("source",source)
++        .put("eventIds", JSONArray(eventIds)).put("review",review)
+     companion object {
+         fun from(obj: JSONObject) = SanaEntry(obj.getString("id"), SanaKind.valueOf(obj.getString("kind")),
+-            obj.getString("title"),obj.optString("text"),obj.getLong("at"),obj.optLong("fils"),obj.optString("source"))
+-            .also { require(it.valid()) }
++            obj.getString("title"),obj.optString("text"),obj.getLong("at"),obj.optLong("fils"),obj.optString("source"),
++            obj.optJSONArray("eventIds")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
++            obj.optBoolean("review",false)).also { require(it.valid()) }
+     }
+ }
+ internal object SanaMoney {
+@@ -47,7 +54,7 @@ internal object SanaMoney {
+         BigDecimal(clean).movePointRight(3).setScale(0,RoundingMode.UNNECESSARY).longValueExact().also { require(it in 1..100_000_000_000L) }
+     }.getOrNull()
+     fun display(fils:Long)=BigDecimal.valueOf(fils,3).setScale(3).toPlainString()+" JOD"
+-    fun balance(rows:List<SanaEntry>):Long = rows.sumOf { when(it.kind){ SanaKind.CREDIT->it.fils; SanaKind.DEBIT->-it.fils;else->0 } }
++    fun balance(rows:List<SanaEntry>):Long = rows.sumOf { if(it.review) 0L else when(it.kind){ SanaKind.CREDIT->it.fils; SanaKind.DEBIT->-it.fils;else->0 } }
+ }
+ 
+ /** Bank import only if chosen source exactly matches and one clearly directional JOD amount exists.
+@@ -68,8 +75,11 @@ internal object SanaBankParser {
+         val value=SanaMoney.parse(matches[0].groupValues[1].ifBlank { matches[0].groupValues[2] })?:return null
+         return (if(c)SanaKind.CREDIT else SanaKind.DEBIT) to value
+     }
+-    fun fingerprint(pkg:String,sender:String,text:String)=MessageDigest.getInstance("SHA-256")
+-        .digest((pkg+"\n"+sender+"\n"+Words.norm(text)).toByteArray()).joinToString(""){"%02x".format(it)}
++    private fun hash(text:String)=MessageDigest.getInstance("SHA-256")
++        .digest(text.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
++    fun fingerprint(pkg:String,sender:String,text:String)=hash(pkg+"\n"+sender+"\n"+Words.norm(text))
++    // Notification identity and message contents are hashed in memory. The raw values are never saved.
++    fun eventFingerprint(pkg:String,key:String,postedAt:Long,bodyHash:String)=hash(pkg+"\n"+key+"\n"+postedAt+"\n"+bodyHash)
+ }
+ 
+ /** Versioned, bounded, atomic encrypted local collection. */
+@@ -97,13 +107,28 @@ internal class SanaVault(context:Context) {
+         val out=file.startWrite()
+         try{out.write(bytes);file.finishWrite(out)}catch(t:Throwable){file.failWrite(out);throw t}
+     }.isSuccess
+-    /** Same ID updates; financial import duplicates within five minutes return false and are not counted twice. */
++    /** Create non-financial rows; editing money can change a note only, not its amount or matching status. */
+     fun put(entry:SanaEntry):Boolean=synchronized(LOCK){
+         if(!entry.valid())return@synchronized false
+         val rows=read().getOrElse{return@synchronized false}
+-        if(entry.source.isNotBlank() && rows.any{it.id!=entry.id && it.source==entry.source && kotlin.math.abs(it.at-entry.at)<300_000})return@synchronized false
++        val existing=rows.firstOrNull{it.id==entry.id}
++        if(entry.money() || existing?.money()==true){
++            if(existing==null||existing.copy(title=entry.title,text=entry.text)!=entry)return@synchronized false
++        }
+         write((listOf(entry)+rows.filterNot{it.id==entry.id}).sortedByDescending{it.at})
+     }
++    /** Financial admission and duplicate detection share one lock with the atomic encrypted write. */
++    fun putMoney(entry:SanaEntry):SanaMoneyOutcome=synchronized(LOCK){
++        val rows=read().getOrElse{return@synchronized SanaMoneyOutcome.FAILED}
++        val result=SanaReconcile.admit(rows,entry)
++        val row=result.row ?:return@synchronized result.outcome
++        if(write((listOf(row)+rows).sortedByDescending{it.at}))result.outcome else SanaMoneyOutcome.FAILED
++    }
++    fun resolveMoney(reviewId:String,matchId:String?):Boolean=synchronized(LOCK){
++        val rows=read().getOrElse{return@synchronized false}
++        val resolved=SanaReconcile.resolve(rows,reviewId,matchId)?:return@synchronized false
++        write(resolved.sortedByDescending{it.at})
++    }
+     fun delete(id:String):Boolean=synchronized(LOCK){
+         val rows=read().getOrElse{return@synchronized false}
+         if(rows.none{it.id==id})return@synchronized false
+@@ -112,8 +137,18 @@ internal class SanaVault(context:Context) {
+     /** Non-destructive backup merge; money entries with existing IDs are kept, not overwritten. */
+     fun merge(rows:List<SanaEntry>):Boolean=synchronized(LOCK){
+         val current=read().getOrElse{return@synchronized false}
+-        val ids=current.map{it.id}.toSet()
+-        write((current+rows.filterNot{it.id in ids}).sortedByDescending{it.at})
++        val merged=current.toMutableList()
++        for(row in rows){
++            if(merged.any{it.id==row.id})continue
++            if(!row.valid())return@synchronized false
++            if(!row.money())merged.add(row)
++            else {
++                val admitted=SanaReconcile.admit(merged,row,matchPool=current)
++                if(admitted.outcome==SanaMoneyOutcome.FAILED)return@synchronized false
++                admitted.row?.let{merged.add(it)}
++            }
++        }
++        write(merged.sortedByDescending{it.at})
+     }
+     companion object {
+         private val LOCK=Any()
+diff --git a/android/app/src/test/java/app/phonedive/SanaWalletReconcileTest.kt b/android/app/src/test/java/app/phonedive/SanaWalletReconcileTest.kt
+new file mode 100644
+index 0000000..85626d8
+--- /dev/null
++++ b/android/app/src/test/java/app/phonedive/SanaWalletReconcileTest.kt
+@@ -0,0 +1,106 @@
++package app.phonedive
++
++import org.json.JSONObject
++import org.junit.Assert.*
++import org.junit.Test
++
++class SanaWalletReconcileTest {
++    private val now=1_800_000_000_000L
++    private val source=SanaBankParser.fingerprint("test.bank","Test bank","Debited JOD 12.50")
++    private fun bank(id:String,at:Long=now,bodyHash:String=source,key:String=id,kind:SanaKind=SanaKind.DEBIT)=
++        SanaEntry(id=id,kind=kind,title="خصم من إشعار",at=at,fils=12_500,source=bodyHash,
++            eventIds=listOf(SanaBankParser.eventFingerprint("test.bank",key,at,bodyHash)))
++    private fun manual(id:String,at:Long=now)=SanaEntry(id=id,kind=SanaKind.DEBIT,title="غداء",at=at,fils=12_500)
++    private fun admit(rows:List<SanaEntry>,row:SanaEntry,outcome:SanaMoneyOutcome):SanaEntry{
++        val r=SanaReconcile.admit(rows,row)
++        assertEquals(outcome,r.outcome)
++        return r.row!!
++    }
++    @Test fun manualThenBankReviewAndExplicitMerge(){
++        val m=admit(emptyList(),manual("manual"),SanaMoneyOutcome.RECORDED)
++        val b=admit(listOf(m),bank("alert",now+1000),SanaMoneyOutcome.REVIEW)
++        assertTrue(b.review)
++        assertEquals(-12500L,SanaMoney.balance(listOf(m,b)))
++        val merged=SanaReconcile.resolve(listOf(m,b),"alert","manual")!!
++        assertEquals(1,merged.size)
++        assertEquals("غداء",merged.single().title)
++        assertEquals(b.eventIds,merged.single().eventIds)
++        assertEquals(source,merged.single().source)
++        assertEquals(-12500L,SanaMoney.balance(merged))
++        val repeated=b.copy(id="replay",review=false)
++        assertEquals(SanaMoneyOutcome.DUPLICATE,SanaReconcile.admit(merged,repeated).outcome)
++    }
++    @Test fun bankThenManualReviewAndPreserveNote(){
++        val b=bank("bank").copy(title="بطاقة")
++        val m=admit(listOf(b),manual("manual",now+10_000).copy(text="الوجبة"),SanaMoneyOutcome.REVIEW)
++        val merged=SanaReconcile.resolve(listOf(b,m),"manual","bank")!!.single()
++        assertEquals("غداء",merged.title)
++        assertTrue(merged.text.contains("بطاقة"))
++        assertTrue(merged.text.contains("الوجبة"))
++        assertEquals(b.eventIds,merged.eventIds)
++        assertFalse(merged.review)
++    }
++    @Test fun exactReplayOnlyIsSuppressedEvenWhenAwaitingReview(){
++        val m=manual("manual")
++        val b=admit(listOf(m),bank("alert"),SanaMoneyOutcome.REVIEW)
++        assertEquals(SanaMoneyOutcome.DUPLICATE,SanaReconcile.admit(listOf(m,b),b.copy(id="replay",review=false)).outcome)
++        assertNull(SanaReconcile.admit(listOf(m,b),b.copy(id="replay",review=false)).row)
++    }
++    @Test fun identicalBodyDistinctOccurrenceCanBeCountedSeparately(){
++        val a=bank("a")
++        val b=admit(listOf(a),bank("b",now+2000,key="new-notification"),SanaMoneyOutcome.REVIEW)
++        assertEquals(-12500L,SanaMoney.balance(listOf(a,b)))
++        val resolved=SanaReconcile.resolve(listOf(a,b),"b",null)!!
++        assertEquals(2,resolved.size)
++        assertEquals(-25000L,SanaMoney.balance(resolved))
++        assertTrue(resolved.none{it.review})
++    }
++    @Test fun similarBankAlertsCanBeMergedWithoutLosingEitherEvent(){
++        val a=bank("a")
++        val b=admit(listOf(a),bank("b",now+1000,key="updated"),SanaMoneyOutcome.REVIEW)
++        val merged=SanaReconcile.resolve(listOf(a,b),"b","a")!!.single()
++        assertEquals((a.eventIds+b.eventIds).toSet(),merged.eventIds.toSet())
++        assertEquals(SanaMoneyOutcome.DUPLICATE,SanaReconcile.admit(listOf(merged),b.copy(id="replay")).outcome)
++    }
++    @Test fun distinctSameAmountTransactionsRemainSeparateByDefault(){
++        val a=bank("a")
++        val other=SanaBankParser.fingerprint("test.bank","Test bank","Purchase of JOD 12.50 different merchant")
++        assertEquals(SanaMoneyOutcome.RECORDED,SanaReconcile.admit(listOf(a),bank("b",bodyHash=other)).outcome)
++        assertEquals(SanaMoneyOutcome.RECORDED,SanaReconcile.admit(listOf(manual("m1")),manual("m2")).outcome)
++        assertEquals(SanaMoneyOutcome.RECORDED,SanaReconcile.admit(listOf(manual("m1")),bank("credit",kind=SanaKind.CREDIT)).outcome)
++        assertEquals(SanaMoneyOutcome.RECORDED,SanaReconcile.admit(listOf(manual("m1")),bank("later",now+600001)).outcome)
++    }
++    @Test fun rejectsMergingWrongDirectionOrAmountAndCannotDoubleCountOverlappingEvent(){
++        val a=bank("a")
++        val b=admit(listOf(a),bank("b",now+1000),SanaMoneyOutcome.REVIEW)
++        assertNull(SanaReconcile.resolve(listOf(a,b,manual("wrong").copy(fils=1)),"b","wrong"))
++        val distinct=bank("c",now+2000)
++        val overlap=a.copy(id="backup",eventIds=a.eventIds+distinct.eventIds)
++        val pending=admit(listOf(a),overlap,SanaMoneyOutcome.REVIEW)
++        assertNull(SanaReconcile.resolve(listOf(a,pending),"backup",null))
++        assertNotNull(SanaReconcile.resolve(listOf(a,pending),"backup","a"))
++    }
++    @Test fun backupPreservesReviewAndOldEntriesDefaultToConfirmed(){
++        val m=manual("manual")
++        val pending=admit(listOf(m),bank("alert"),SanaMoneyOutcome.REVIEW)
++        val rows=listOf(m,pending)
++        val pass="private-wallet-test-password".toCharArray()
++        assertEquals(rows,SanaBackup.decrypt(SanaBackup.encrypt(rows,pass),pass))
++        val legacy=JSONObject().put("id","old").put("kind","DEBIT").put("title","old purchase").put("at",now).put("fils",12500)
++        val decoded=SanaEntry.from(legacy)
++        assertFalse(decoded.review)
++        assertTrue(decoded.eventIds.isEmpty())
++        assertEquals(-12500L,SanaMoney.balance(listOf(decoded)))
++        // Confirmed separate transactions in a single backup should not be reclassified merely by restoring together.
++        val one=bank("one")
++        val two=bank("two",now+1000)
++        assertEquals(SanaMoneyOutcome.RECORDED,SanaReconcile.admit(listOf(one),two,matchPool=emptyList()).outcome)
++    }
++    @Test fun hashesDoNotExposeRawNotificationIdentity(){
++        val raw="test-notification-key-PRIVATE"
++        val hash=SanaBankParser.eventFingerprint("test.bank",raw,now,source)
++        assertTrue(hash.matches(Regex("[0-9a-f]{64}")))
++        assertFalse(hash.contains(raw))
++        assertNotEquals(hash,SanaBankParser.eventFingerprint("test.bank",raw,now+1,source))
++    }
++}
