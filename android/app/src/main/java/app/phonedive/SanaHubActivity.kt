@@ -125,13 +125,41 @@ class SanaHubActivity:Activity(){
         val all=rows()?:return
         val entries=all.filter{it.kind==SanaKind.CREDIT||it.kind==SanaKind.DEBIT}
         root.addView(text(SanaMoney.display(SanaMoney.balance(entries)),32f,accent,true))
-        block(t("رصيد السجل فقط، وليس رصيد البنك الحقيقي. الإشعارات الغامضة لا تسجل تلقائيًا.","Ledger balance, not live bank balance. Ambiguous notifications are ignored."))
+        block(t("هذا رصيد السجل المؤكد فقط، وليس رصيد البنك الحقيقي. العمليات المشتبه بتطابقها تبقى للمراجعة دون احتسابها مرتين.","Confirmed ledger balance, not live bank balance. Possible matches remain pending until reviewed."))
         button(t("إضافة دخل","Add income")){moneyDialog(SanaKind.CREDIT)}
         button(t("إضافة مصروف","Add expense")){moneyDialog(SanaKind.DEBIT)}
         block(t("بالصوت: نزل لي راتب 300، أو سددت 12.50 : فاتورة. سجّل المبلغ بالدينار الأردني.","Voice: income 300 or expense 12.50 : bill. Amounts in JOD."))
         button(if(SanaBankImport.enabled(this))t("استيراد بنكي مفعل • تعديل المصدر","Bank import enabled • change source") else t("ربط إشعار بنكي محدد","Select transaction notification source")){bankSource()}
         if(SanaBankImport.enabled(this))button(t("وقف الاستيراد التلقائي","Disable auto-import")){SanaBankImport.disable(this);render()}
-        entries.take(100).forEach{entry(it,(if(it.kind==SanaKind.CREDIT)"+ " else "− ")+SanaMoney.display(it.fils)+"  •  "+date(it.at))}
+        val pending=entries.filter{it.review}
+        if(pending.isNotEmpty()){
+            heading(t("عمليات للمطابقة","Transactions to review")+" ("+pending.size+")")
+            pending.forEach{row->
+                entry(row,t("لم تُحتسب بعد","Not counted yet")+"  •  "+walletDetail(row))
+                button(t("مراجعة ومطابقة العملية","Review transaction")){reviewMoney(row.id)}
+            }
+            heading(t("العمليات المؤكدة","Confirmed transactions"))
+        }
+        entries.filterNot{it.review}.take(100).forEach{entry(it,walletDetail(it))}
+    }
+    private fun walletDetail(row:SanaEntry)=(if(row.kind==SanaKind.CREDIT)"+ " else "− ")+
+        SanaMoney.display(row.fils)+"  •  "+date(row.at)+if(row.text.isBlank())"" else "\n"+row.text
+    private fun reviewMoney(id:String){
+        val all=rows()?:return
+        val pending=all.singleOrNull{it.id==id&&it.review&&it.money()}?:return
+        val matches=SanaReconcile.candidates(all,pending)
+        val choices=(matches.map{t("مطابقة مع: ","Match with: ")+it.title+" • "+walletDetail(it)}+
+            t("عملية مستقلة، احتسبها","Separate transaction, count it")).toTypedArray()
+        AlertDialog.Builder(this).setTitle(t("هل هذه العملية نفسها؟","Is this the same transaction?"))
+            .setItems(choices){_,i->
+                val match=matches.getOrNull(i)
+                val explanation=if(match==null)t("سيُحتسب هذا المبلغ كعملية أخرى.","Count this as another transaction.")
+                    else t("ستُحسب العملية مرة واحدة مع الاحتفاظ بالملاحظات.","Count once and retain notes.")
+                AlertDialog.Builder(this).setMessage(explanation).setPositiveButton(t("تأكيد","Confirm")){_,_->
+                    if(vault.resolveMoney(id,match?.id))render()
+                    else message(t("تعذرت المطابقة؛ قد تكون نسخة من نفس الإشعار أو تغير السجل. راجع المحفظة.","Could not resolve; it may be an exact replay or the ledger changed. Review the wallet."))
+                }.setNegativeButton(android.R.string.cancel,null).show()
+            }.setNegativeButton(android.R.string.cancel,null).show()
     }
     private fun moneyDialog(kind:SanaKind){
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),0,dp(18),0)}
@@ -141,7 +169,13 @@ class SanaHubActivity:Activity(){
         AlertDialog.Builder(this).setTitle(t("إضافة قيد","Add entry")).setView(box).setPositiveButton(t("حفظ","Save")){_,_->
             val value=SanaMoney.parse(amount.text.toString())
             val label=note.text.toString().trim().take(200).ifBlank{if(kind==SanaKind.CREDIT)t("دخل","Income")else t("مصروف","Expense")}
-            if(value!=null&&!SanaBankParser.sensitive(label)&&vault.put(SanaEntry(kind=kind,title=label,fils=value)))render()else message(t("المبلغ أو الملاحظة غير صالحة","Invalid amount or note"))
+            if(value==null||SanaBankParser.sensitive(label)){message(t("المبلغ أو الملاحظة غير صالحة","Invalid amount or note"));return@setPositiveButton}
+            when(vault.putMoney(SanaEntry(kind=kind,title=label,fils=value))){
+                SanaMoneyOutcome.RECORDED->render()
+                SanaMoneyOutcome.REVIEW->{render();message(t("في عملية مشابهة محفوظة للمراجعة، لم يُحتسب المبلغ مرة ثانية.","Similar transaction saved for review, not counted twice."))}
+                SanaMoneyOutcome.DUPLICATE->message(t("العملية مسجلة من قبل","Already recorded"))
+                SanaMoneyOutcome.FAILED->message(t("تعذر الحفظ","Save failed"))
+            }
         }.setNegativeButton(android.R.string.cancel,null).show()
     }
     private fun bankSource(){

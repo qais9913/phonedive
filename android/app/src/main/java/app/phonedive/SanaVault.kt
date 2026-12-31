@@ -26,17 +26,24 @@ internal enum class SanaKind { NOTE, LINK, HISTORY, AGENDA, ROUTINE, CREDIT, DEB
 internal data class SanaEntry(
     val id: String = UUID.randomUUID().toString(), val kind: SanaKind,
     val title: String, val text: String = "", val at: Long = System.currentTimeMillis(),
-    val fils: Long = 0, val source: String = ""
+    val fils: Long = 0, val source: String = "",
+    val eventIds: List<String> = emptyList(), val review: Boolean = false
 ) {
     fun valid() = id.length in 1..128 && title.length in 1..200 && text.length <= 12_000 &&
         at > 0 && fils in 0..100_000_000_000L && source.length <= 128 &&
-        (kind !in setOf(SanaKind.CREDIT,SanaKind.DEBIT) || fils > 0)
+        (!money() || fils > 0) && (!review || money()) &&
+        eventIds.size <= 64 && eventIds.distinct().size == eventIds.size &&
+        eventIds.all { it.matches(Regex("[0-9a-f]{64}")) } &&
+        (eventIds.isEmpty() || money() && source.isNotBlank())
+    fun money() = kind == SanaKind.CREDIT || kind == SanaKind.DEBIT
     fun json() = JSONObject().put("id",id).put("kind",kind.name).put("title",title)
         .put("text",text).put("at",at).put("fils",fils).put("source",source)
+        .put("eventIds", JSONArray(eventIds)).put("review",review)
     companion object {
         fun from(obj: JSONObject) = SanaEntry(obj.getString("id"), SanaKind.valueOf(obj.getString("kind")),
-            obj.getString("title"),obj.optString("text"),obj.getLong("at"),obj.optLong("fils"),obj.optString("source"))
-            .also { require(it.valid()) }
+            obj.getString("title"),obj.optString("text"),obj.getLong("at"),obj.optLong("fils"),obj.optString("source"),
+            obj.optJSONArray("eventIds")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+            obj.optBoolean("review",false)).also { require(it.valid()) }
     }
 }
 internal object SanaMoney {
@@ -47,7 +54,7 @@ internal object SanaMoney {
         BigDecimal(clean).movePointRight(3).setScale(0,RoundingMode.UNNECESSARY).longValueExact().also { require(it in 1..100_000_000_000L) }
     }.getOrNull()
     fun display(fils:Long)=BigDecimal.valueOf(fils,3).setScale(3).toPlainString()+" JOD"
-    fun balance(rows:List<SanaEntry>):Long = rows.sumOf { when(it.kind){ SanaKind.CREDIT->it.fils; SanaKind.DEBIT->-it.fils;else->0 } }
+    fun balance(rows:List<SanaEntry>):Long = rows.sumOf { if(it.review) 0L else when(it.kind){ SanaKind.CREDIT->it.fils; SanaKind.DEBIT->-it.fils;else->0 } }
 }
 
 /** Bank import only if chosen source exactly matches and one clearly directional JOD amount exists.
@@ -68,8 +75,11 @@ internal object SanaBankParser {
         val value=SanaMoney.parse(matches[0].groupValues[1].ifBlank { matches[0].groupValues[2] })?:return null
         return (if(c)SanaKind.CREDIT else SanaKind.DEBIT) to value
     }
-    fun fingerprint(pkg:String,sender:String,text:String)=MessageDigest.getInstance("SHA-256")
-        .digest((pkg+"\n"+sender+"\n"+Words.norm(text)).toByteArray()).joinToString(""){"%02x".format(it)}
+    private fun hash(text:String)=MessageDigest.getInstance("SHA-256")
+        .digest(text.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
+    fun fingerprint(pkg:String,sender:String,text:String)=hash(pkg+"\n"+sender+"\n"+Words.norm(text))
+    // Notification identity and message contents are hashed in memory. The raw values are never saved.
+    fun eventFingerprint(pkg:String,key:String,postedAt:Long,bodyHash:String)=hash(pkg+"\n"+key+"\n"+postedAt+"\n"+bodyHash)
 }
 
 /** Versioned, bounded, atomic encrypted local collection. */
@@ -97,12 +107,27 @@ internal class SanaVault(context:Context) {
         val out=file.startWrite()
         try{out.write(bytes);file.finishWrite(out)}catch(t:Throwable){file.failWrite(out);throw t}
     }.isSuccess
-    /** Same ID updates; financial import duplicates within five minutes return false and are not counted twice. */
+    /** Create non-financial rows; editing money can change a note only, not its amount or matching status. */
     fun put(entry:SanaEntry):Boolean=synchronized(LOCK){
         if(!entry.valid())return@synchronized false
         val rows=read().getOrElse{return@synchronized false}
-        if(entry.source.isNotBlank() && rows.any{it.id!=entry.id && it.source==entry.source && kotlin.math.abs(it.at-entry.at)<300_000})return@synchronized false
+        val existing=rows.firstOrNull{it.id==entry.id}
+        if(entry.money() || existing?.money()==true){
+            if(existing==null||existing.copy(title=entry.title,text=entry.text)!=entry)return@synchronized false
+        }
         write((listOf(entry)+rows.filterNot{it.id==entry.id}).sortedByDescending{it.at})
+    }
+    /** Financial admission and duplicate detection share one lock with the atomic encrypted write. */
+    fun putMoney(entry:SanaEntry):SanaMoneyOutcome=synchronized(LOCK){
+        val rows=read().getOrElse{return@synchronized SanaMoneyOutcome.FAILED}
+        val result=SanaReconcile.admit(rows,entry)
+        val row=result.row ?:return@synchronized result.outcome
+        if(write((listOf(row)+rows).sortedByDescending{it.at}))result.outcome else SanaMoneyOutcome.FAILED
+    }
+    fun resolveMoney(reviewId:String,matchId:String?):Boolean=synchronized(LOCK){
+        val rows=read().getOrElse{return@synchronized false}
+        val resolved=SanaReconcile.resolve(rows,reviewId,matchId)?:return@synchronized false
+        write(resolved.sortedByDescending{it.at})
     }
     fun delete(id:String):Boolean=synchronized(LOCK){
         val rows=read().getOrElse{return@synchronized false}
@@ -112,8 +137,18 @@ internal class SanaVault(context:Context) {
     /** Non-destructive backup merge; money entries with existing IDs are kept, not overwritten. */
     fun merge(rows:List<SanaEntry>):Boolean=synchronized(LOCK){
         val current=read().getOrElse{return@synchronized false}
-        val ids=current.map{it.id}.toSet()
-        write((current+rows.filterNot{it.id in ids}).sortedByDescending{it.at})
+        val merged=current.toMutableList()
+        for(row in rows){
+            if(merged.any{it.id==row.id})continue
+            if(!row.valid())return@synchronized false
+            if(!row.money())merged.add(row)
+            else {
+                val admitted=SanaReconcile.admit(merged,row,matchPool=current)
+                if(admitted.outcome==SanaMoneyOutcome.FAILED)return@synchronized false
+                admitted.row?.let{merged.add(it)}
+            }
+        }
+        write(merged.sortedByDescending{it.at})
     }
     companion object {
         private val LOCK=Any()

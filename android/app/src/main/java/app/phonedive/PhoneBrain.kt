@@ -55,7 +55,7 @@ class PhoneDiveNotificationService : NotificationListenerService() {
         val body = big.ifEmpty { extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty() }
         if (title.isEmpty() && body.isEmpty()) return
         // Wallet import reads only owner-selected source/sender; financial/OTP content never enters cloud-facing ring.
-        if (SanaBankImport.handle(this,pkg,title,body,sbn.postTime)) return
+        if (SanaBankImport.handle(this,pkg,title,body,sbn.postTime,sbn.key)) return
         if (!Prefs(this).phoneBrainEnabled||SanaPrivacy.privateApp(this,pkg)) return
         val privateContent=Regex("""(?i)\b(bank|account|balance|payment|debited|credited|transaction|wallet|otp|pin|verification|password)\b|مصرف|بنك|رصيد|خصم|حوالة|محفظة|راتب|رمز|كود|تحقق|كلمة السر""")
         if(privateContent.containsMatchIn(title+" "+body)||SanaBankParser.sensitive(title+" "+body))return

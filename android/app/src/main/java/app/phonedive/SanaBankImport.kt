@@ -18,19 +18,23 @@ internal object SanaBankImport {
         prefs(ctx).edit().putString("pkg",pkg).putString("sender",title.trim()).putLong("enabledAt",System.currentTimeMillis()).putBoolean("enabled",true).apply()
     }
     fun disable(ctx:Context){prefs(ctx).edit().putBoolean("enabled",false).apply()}
-    fun handle(ctx:Context,pkg:String,title:String,body:String,postedAt:Long):Boolean{
+    fun handle(ctx:Context,pkg:String,title:String,body:String,postedAt:Long,notificationKey:String):Boolean{
         if(!enabled(ctx)||source(ctx)!=pkg||!sender(ctx).equals(title.trim(),ignoreCase=true))return false
         if(postedAt<prefs(ctx).getLong("enabledAt",Long.MAX_VALUE))return true
         val parsed=SanaBankParser.parse(body)?:return true // bank channel is private even when no transaction matches
+        val source=SanaBankParser.fingerprint(pkg,title,body)
+        val event=SanaBankParser.eventFingerprint(pkg,notificationKey,postedAt,source)
         val row=SanaEntry(kind=parsed.first,title=if(parsed.first==SanaKind.CREDIT)"إيداع من إشعار" else "خصم من إشعار",
-            at=postedAt.coerceAtLeast(1),fils=parsed.second,source=SanaBankParser.fingerprint(pkg,title,body))
-        if(SanaVault(ctx).put(row)){
+            at=postedAt.coerceAtLeast(1),fils=parsed.second,source=source,eventIds=listOf(event))
+        val outcome=SanaVault(ctx).putMoney(row)
+        if(outcome==SanaMoneyOutcome.RECORDED||outcome==SanaMoneyOutcome.REVIEW){
             val nm=ctx.getSystemService(NotificationManager::class.java)
             val channel="sana.wallet.import"
             nm?.createNotificationChannel(NotificationChannel(channel,"Sana wallet",NotificationManager.IMPORTANCE_DEFAULT))
             val pi=PendingIntent.getActivity(ctx,250,Intent(ctx,SanaHubActivity::class.java).putExtra("page","wallet").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             runCatching{nm?.notify(250,Notification.Builder(ctx,channel).setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("سَنا • المحفظة الخاصة").setContentText("تم تسجيل عملية. يمكنك إضافة ملاحظة أو تصحيحها.")
+                .setContentTitle("سَنا • المحفظة الخاصة").setContentText(if(outcome==SanaMoneyOutcome.REVIEW)
+                    "عملية تحتاج مطابقة. لم تُحتسب مرتين." else "تم تسجيل عملية. يمكنك إضافة ملاحظة أو تصحيحها.")
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(pi).build())}
         }
         return true

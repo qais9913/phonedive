@@ -97,9 +97,12 @@ internal object SanaPersonal {
         val vault=SanaVault(svc)
         return when(request){
             is SanaRequest.Money->{
-                val saved=vault.put(SanaEntry(kind=request.kind,title=request.note,fils=request.fils))
-                if(saved)result(ar,"سجلت العملية بالمحفظة: ","Recorded in wallet: ")+SanaMoney.display(request.fils)
-                else result(ar,"تعذر الحفظ.","Could not save.")
+                when(vault.putMoney(SanaEntry(kind=request.kind,title=request.note,fils=request.fils))){
+                    SanaMoneyOutcome.RECORDED->result(ar,"سجلت العملية بالمحفظة: ","Recorded in wallet: ")+SanaMoney.display(request.fils)
+                    SanaMoneyOutcome.REVIEW->result(ar,"في قيد مشابه. حفظتها للمطابقة بالمحفظة وما حسبتها مرة ثانية.","Similar entry found. Saved for wallet review, not counted twice.")
+                    SanaMoneyOutcome.DUPLICATE->result(ar,"العملية مسجلة من قبل.","Already recorded.")
+                    SanaMoneyOutcome.FAILED->result(ar,"تعذر الحفظ.","Could not save.")
+                }
             }
             is SanaRequest.Save->if(vault.put(SanaEntry(kind=request.kind,title=request.title,text=request.text)))
                 result(ar,"تم الحفظ محليًا.","Saved locally.") else result(ar,"تعذر الحفظ.","Could not save.")
