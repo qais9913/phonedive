@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Development candidate only (no public release)"
+        description: "Private signing candidate (no public release)"
         type: boolean
         default: false
       tag_name:
@@ -19,15 +19,35 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Apply exact reviewed Sana hub patch
+      - name: Prepare separate Sana Personal installation
         run: |
-          if [ ! -f android/app/src/main/java/app/phonedive/SanaHubActivity.kt ]; then
-            git apply --check --binary sana-v8-hub.patch
-            git apply --binary sana-v8-hub.patch
-          fi
+          set -euo pipefail
+          test -f android/app/src/main/java/app/phonedive/SanaHubActivity.kt
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(path, old, new):
+              p=Path(path)
+              s=p.read_text()
+              if old in s:
+                  assert s.count(old)==1, path
+                  p.write_text(s.replace(old,new))
+              else:
+                  assert new in s, path
+          base='android/app/'
+          replace(base+'build.gradle.kts','applicationId = "app.phonedive"','applicationId = "app.sana.personal"')
+          replace(base+'build.gradle.kts','versionCode = 17','versionCode = 18')
+          replace(base+'build.gradle.kts','versionName = "1.0.15"','versionName = "1.0.16"')
+          replace(base+'src/main/AndroidManifest.xml','app.phonedive.WIDGET_TAP','app.sana.personal.WIDGET_TAP')
+          replace(base+'src/main/java/app/phonedive/PhoneDiveWidget.kt','app.phonedive.WIDGET_TAP','app.sana.personal.WIDGET_TAP')
+          replace(base+'src/main/java/app/phonedive/VoiceService.kt','app.phonedive.END','app.sana.personal.END')
+          replace(base+'src/main/java/app/phonedive/AgentService.kt','app.phonedive.DEBUG','app.sana.personal.DEBUG')
+          p=Path('docs/sana-personal-signing.md')
+          p.write_text('# Sana Personal release identity\n\nApplication ID: app.sana.personal. This app installs alongside the legacy app.phonedive application. No automatic migration or deletion of its data.\n\nRelease certificate SHA-256: 516d9e687f07d2718164b5485f2da1708e5a1d6371991dfbc049246f0730d05. Keep the same certificate for every future release and increase versionCode. The private signing key must never be committed.\n')
+          PY
           git diff --check
-          grep -F 'versionName = "1.0.15"' android/app/build.gradle.kts
-          grep -F 'versionCode = 17' android/app/build.gradle.kts
+          grep -F 'applicationId = "app.sana.personal"' android/app/build.gradle.kts
+          grep -F 'versionName = "1.0.16"' android/app/build.gradle.kts
+          grep -F 'versionCode = 18' android/app/build.gradle.kts
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -35,29 +55,32 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-      - name: Build and test development candidate
+      - name: Build and test independent candidate
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleRelease --stacktrace
-      - name: Prepare unsigned build for checking only
+      - name: Verify package and prepare unsigned build for private signing
         run: |
           set -euo pipefail
           mkdir -p preview
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Sana-1.0.15-unsigned.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk preview/Sana-Personal-1.0.16-unsigned.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner.jar -type f | sort -V | tail -1)
           cp "$signer" preview/apksigner.jar
-          (cd preview && sha256sum Sana-1.0.15-unsigned.apk apksigner.jar > SHA256SUMS)
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$aapt" dump badging preview/Sana-Personal-1.0.16-unsigned.apk > preview/package-info.txt
+          grep -F "package: name='app.sana.personal' versionCode='18' versionName='1.0.16'" preview/package-info.txt
+          (cd preview && sha256sum Sana-Personal-1.0.16-unsigned.apk apksigner.jar package-info.txt > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: Sana-1.0.15-unsigned-development-only
+          name: Sana-Personal-1.0.16-offline-signing
           path: preview/
-      - name: Save tested source to preview branch
+      - name: Save tested independent source to preview branch
         run: |
-          git add android docs/malak-release.md
+          git add android docs/sana-personal-signing.md
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m 'Sana private workspace and focus schedules'
+            git commit -m 'Sana Personal stable independent application identity'
             git push origin HEAD:malak-preview
           fi
