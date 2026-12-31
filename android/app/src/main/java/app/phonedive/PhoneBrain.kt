@@ -54,6 +54,11 @@ class PhoneDiveNotificationService : NotificationListenerService() {
         val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val body = big.ifEmpty { extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty() }
         if (title.isEmpty() && body.isEmpty()) return
+        // Wallet import reads only owner-selected source/sender; financial/OTP content never enters cloud-facing ring.
+        if (SanaBankImport.handle(this,pkg,title,body,sbn.postTime)) return
+        if (!Prefs(this).phoneBrainEnabled||SanaPrivacy.privateApp(this,pkg)) return
+        val privateContent=Regex("""(?i)\b(bank|account|balance|payment|debited|credited|transaction|wallet|otp|pin|verification|password)\b|مصرف|بنك|رصيد|خصم|حوالة|محفظة|راتب|رمز|كود|تحقق|كلمة السر""")
+        if(privateContent.containsMatchIn(title+" "+body)||SanaBankParser.sensitive(title+" "+body))return
         val app = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
         }.getOrDefault(pkg)
@@ -85,17 +90,8 @@ object PhoneBrain {
         return flat.split(':').any { it.equals(me, true) || it.contains(context.packageName) }
     }
 
-    @Synchronized fun latestOtp(): String? {
-        val now = System.currentTimeMillis()
-        for (n in items) {
-            if (now - n.postedAt > 10 * 60_000L) continue
-            val combined = "${n.title} ${n.text}"
-            if (otpHint.containsMatchIn(combined)) {
-                otpRegex.find(combined)?.groupValues?.get(1)?.let { return it }
-            }
-        }
-        return null
-    }
+    // Verification codes are intentionally not exposed to remote planners.
+    @Synchronized fun latestOtp(): String? = null
 
     @Synchronized fun formatNotifications(limit: Int = 10): String {
         val list = items.take(limit)

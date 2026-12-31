@@ -227,6 +227,10 @@ class MainActivity : Activity() {
         }
         header.addView(settingsToggleBtn)
         root.addView(header, lp(bottom = 14))
+        root.addView(pillButton(getString(R.string.sana_workspace_title),accentBlue) {
+            AgentService.instance?.endSession("private Sana hub")
+            startActivity(Intent(this,SanaHubActivity::class.java))
+        },lp(bottom=8))
 
         // ==================== PAGE 1: CLEAN 1-SCREEN SUNLIT COCKPIT ====================
         cockpitPage = LinearLayout(this).apply {
@@ -642,6 +646,11 @@ class MainActivity : Activity() {
         advancedBody.addView(noteCard)
 
         settingsPage.addView(advancedBody)
+        settingsPage.addView(sectionLabel(getString(R.string.sana_workspace_title)), lp(top=10,bottom=6))
+        settingsPage.addView(pillButton(getString(R.string.sana_workspace_title),accentBlue) {
+            AgentService.instance?.endSession("private Sana hub")
+            startActivity(Intent(this,SanaHubActivity::class.java))
+        },lp(bottom=8))
         settingsPage.addView(sectionLabel(getString(R.string.journal_title)), lp(top=10,bottom=6))
         settingsPage.addView(pillButton(getString(R.string.journal_open), accentBlue) { showPrivateJournal() }, lp(bottom=8))
         settingsPage.addView(mutedText(getString(R.string.journal_hint)),lp(bottom=12))

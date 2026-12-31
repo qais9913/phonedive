@@ -55,6 +55,8 @@ class Prefs(context: Context) {
     /** Gemini Live: true = no speech after a phone action (speak only for a question). */
     var quietAfterActions: Boolean get() = bool("quiet_after_actions", true); set(v) = put("quiet_after_actions", v)
     /** Microphone for Live mode: "mic" (default — clean full-gain wideband mic, muted while model speaks) | "comm" (VoIP AEC). */
+    var sanaSaver: Boolean get() = bool("sana_battery_saver", false); set(v)=put("sana_battery_saver",v)
+    var sanaPersona: String get() = str("sana_persona","friendly"); set(v)=put("sana_persona",v)
     var isolateVoice: Boolean get() = bool("sana_isolate_voice_v2", true); set(v) = put("sana_isolate_voice_v2", v)
     var mediaGuard: Boolean get() = bool("sana_media_guard_v2", false); set(v) = put("sana_media_guard_v2", v)
     var liveMicSource: String get() = str("live_mic_source", "mic"); set(v) = put("live_mic_source", v)
@@ -147,7 +149,7 @@ class Prefs(context: Context) {
     /** auto (smart 960px + SoM when tree is sparse/stuck), always, or never. */
     var screenshots: String get() = str("screenshots_mode", "auto"); set(v) = put("screenshots_mode", v)
     var setOfMarks: Boolean get() = bool("set_of_marks", true); set(v) = put("set_of_marks", v)
-    var phoneBrainEnabled: Boolean get() = bool("phone_brain", true); set(v) = put("phone_brain", v)
+    var phoneBrainEnabled: Boolean get() = bool("sana_phone_brain_v2", false); set(v) = put("sana_phone_brain_v2", v)
     var teleportEnabled: Boolean get() = bool("teleport", true); set(v) = put("teleport", v)
     var macroReplayEnabled: Boolean get() = bool("macro_replay", true); set(v) = put("macro_replay", v)
     var fastScreenCapture: Boolean get() = bool("fast_screen_capture", false); set(v) = put("fast_screen_capture", v)

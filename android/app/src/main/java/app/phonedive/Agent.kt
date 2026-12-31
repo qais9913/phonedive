@@ -59,7 +59,7 @@ class Agent(private val svc: AgentService) {
     @Volatile private var taskRunning = false
     private var pausedTaskText: String? = null
     private var lastTaskSummary: String = ""
-    private val conversation = ConversationMemory()
+    private val conversation = ConversationMemory { SanaHistory.record(svc,it) }
 
     val busy get() = taskRunning && taskJob?.isActive == true
     val waiting get() = reply != null
@@ -86,7 +86,7 @@ class Agent(private val svc: AgentService) {
         stopLive()
         val epoch = liveEpoch
         val autoSleep = prefs.micMode != "live"
-        val sleepAfterMs = prefs.followUpSeconds.coerceAtLeast(4) * 1000L
+        val sleepAfterMs = (if(prefs.sanaSaver) minOf(prefs.followUpSeconds,6) else prefs.followUpSeconds).coerceAtLeast(4)*1000L
         val onStateCb: (AgentState, String?) -> Unit = { st, det ->
             if (epoch == liveEpoch) {
                 svc.overlay.state(st)
@@ -253,7 +253,7 @@ class Agent(private val svc: AgentService) {
             addWhileBusy(text)
             return
         }
-        log("heard (near=$nearField): $text")
+        if(SanaRequest.parse(text)==null)log("heard (near=$nearField): $text")
         handle(text)
     }
 
@@ -350,6 +350,11 @@ class Agent(private val svc: AgentService) {
         // 0. Zero-LLM 0ms Instant Voice Control Commands (pause, resume, quiet, talk, status, close app, split screen).
         QuickCommandMatcher.match(trimmed)?.let { qc ->
             if (handleQuickCommand(qc)) return
+        }
+
+        SanaPersonal.execute(svc,trimmed)?.let { result ->
+            if(svc.sessionOn) showLocalAnswer(result)
+            return
         }
 
         FocusActions.execute(svc, trimmed)?.let { result ->
@@ -745,6 +750,11 @@ class Agent(private val svc: AgentService) {
     }
 
     // ---- Instant & Macro Execution ----
+
+    internal fun runSanaRoutine(apps:List<String>) {
+        // Apps were resolved and checked by SanaPersonal. No commands from a file or model.
+        runInstant(apps.map{"open "+Observation.quote(it)})
+    }
 
     private fun runInstant(lines: List<String>) {
         taskJob?.cancel()

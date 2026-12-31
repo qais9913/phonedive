@@ -45,7 +45,9 @@ class Executor(private val svc: AgentService) {
     fun isPasswordInput(type: Int, vararg fieldCues: CharSequence?): Boolean =
         EditorSecurity.isSensitiveInputType(type, *fieldCues)
 
-    suspend fun run(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome = when (cmd.verb) {
+    suspend fun run(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome =
+        if(SanaPrivacy.protectedScreen(svc)) Outcome(false,"Private app: use the phone manually.")
+        else when (cmd.verb) {
         "tap", "long", "double" -> pointer(cmd, obs)
         "drag" -> drag(cmd, obs)
         "swipe" -> {

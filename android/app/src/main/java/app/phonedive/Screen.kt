@@ -195,6 +195,10 @@ class Screen(private val svc: AgentService) {
     /** Reads the semantic element table fast (~20-60 ms), reusing a hot cache when unchanged (Actions #21/#22). */
     fun tree(forceFresh: Boolean = false): Observation {
         val now = SystemClock.uptimeMillis()
+        if(SanaPrivacy.protectedScreen(svc)){
+            val (w,h)=size()
+            return Observation("","Private screen",emptyList(),w,h,false,svc.windowSerial,sensitiveSystemDialog=true)
+        }
         if (!forceFresh) {
             val cached = cachedTree
             if (cached != null &&
@@ -333,6 +337,7 @@ class Screen(private val svc: AgentService) {
     }
 
     private suspend fun captureRawBitmap(allowSplit: Boolean, timeoutMs: Long, retryOnNull: Boolean): Bitmap? {
+        if(SanaPrivacy.protectedScreen(svc))return null
         // 30 FPS zero-blink fast path when MediaProjection is active (works for ALL providers!).
         if (svc.projectionStream.isActive) {
             svc.projectionStream.latestBitmap()?.let { return it }
@@ -365,6 +370,7 @@ class Screen(private val svc: AgentService) {
      * When [somFor] is provided, draws compact Set-of-Marks (#N) badges on the image sent to the VLM.
      */
     suspend fun captureClean(maxDim: Int = 960, quality: Int = 78, somFor: Observation? = null): String? {
+        if(SanaPrivacy.protectedScreen(svc))return null
         val rev = somFor?.screenRevision ?: -1
         val wantSom = somFor != null && somFor.elements.isNotEmpty()
         if (rev > 0 && rev == cachedImageRevision && wantSom == cachedImageSom && cachedImageBase64 != null &&
@@ -375,6 +381,7 @@ class Screen(private val svc: AgentService) {
         val isSplit = somFor?.splitPanes?.size?.let { it >= 2 } == true
         val bmp = captureRawBitmap(allowSplit = isSplit, timeoutMs = 1500, retryOnNull = true) ?: return null
         val encoded = withContext(Dispatchers.Default) { encode(bmp, maxDim, quality, somFor) }
+        if(SanaPrivacy.protectedScreen(svc))return null
         if (rev > 0) {
             cachedImageRevision = rev
             cachedImageSom = wantSom
@@ -389,6 +396,7 @@ class Screen(private val svc: AgentService) {
      */
     suspend fun captureBitmapClean(maxDim: Int = 1536, targetWidth: Int = 0, targetHeight: Int = 0): Bitmap? {
         val bmp = captureRawBitmap(allowSplit = false, timeoutMs = 1200, retryOnNull = false) ?: return null
+        if(SanaPrivacy.protectedScreen(svc)){bmp.recycle();return null}
         val (tw, th) = if (targetWidth > 0 && targetHeight > 0) {
             if (bmp.width == targetWidth && bmp.height == targetHeight) return bmp
             targetWidth to targetHeight

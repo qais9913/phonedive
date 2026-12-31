@@ -275,6 +275,11 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 .putExtra("blocked_pkg", pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
             return
         }
+        if(event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && sessionOn && SanaPrivacy.privateApp(this,pkg)
+            && rootInActiveWindow?.packageName?.toString()==pkg){
+            endSession("private app opened")
+            return
+        }
         lastEventAt = SystemClock.uptimeMillis()
         when (event.eventType) {
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> agent.userTouched()
@@ -367,7 +372,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Skydive gets 30 FPS hardware WebRTC video and all other providers get ~5 ms GPU screenshots.
      */
     fun startSession(listenNow: Boolean = false, projectionIntent: Intent? = null) {
-        if (!isDeviceInteractiveAndUnlocked()) return
+        if (!isDeviceInteractiveAndUnlocked() || SanaHubActivity.visible || SanaPrivacy.privateApp(this,frontApp())) return
         if (!prefs.hasActiveCredentials || (prefs.provider == "skydive" && projectionIntent == null &&
             pendingProjectionIntent == null && !prefs.screenshotConsent)) {
             if (sessionActive) endSession("sharing permission needed")
@@ -654,6 +659,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     private fun holdStandbyCpu() {
+        if(prefs.sanaSaver){releaseStandbyCpu();return}
         // Only while the owner opted in, the foreground mic is live, and the phone is locked/off.
         if (!prefs.persistentWake || !PersistentWakeSupport.isSelected(this@AgentService) || !localStandby ||
             !VoiceService.microphoneFgsReady || isDeviceInteractiveAndUnlocked()) return
@@ -678,7 +684,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     fun restorePersistentWake() {
-        if (!prefs.persistentWake || restoreInProgress || !::wake.isInitialized) return
+        if (SanaHubActivity.visible || SanaPrivacy.privateApp(this,frontApp()) || !prefs.persistentWake || restoreInProgress || !::wake.isInitialized) return
         val allowed = PersistentWakeSupport.canRestore(
             enabled = prefs.persistentWake, selected = PersistentWakeSupport.isSelected(this@AgentService),
             permissions = PersistentWakeSupport.permissions(this@AgentService), wakeMode = prefs.micMode == "wake",
@@ -737,7 +743,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         prefs.wakeStopReason = reason
         // Explicit Stop (or permission/training/settings changes) must never be undone by a watchdog.
         val transient = reason in setOf("service destroyed", "foreground microphone stopped", "screen locked",
-            "screen sharing stopped", "screen sharing failed", "skydive ended")
+            "screen sharing stopped", "screen sharing failed", "skydive ended", "private Sana hub", "private Sana workspace", "private app opened")
         if (!transient) prefs.persistentWake = false
         if (reason != "service destroyed") prefs.resumeUntil = 0
         releaseStandbyCpu()

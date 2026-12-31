@@ -510,4 +510,5 @@
     <string name="focus_home">العودة للرئيسية</string>
     <string name="focus_remove">إلغاء الحظر</string>
     <string name="sana_offline_help">أنت غير متصل بالإنترنت. بقدر أفتح التطبيقات وأمرر الشاشة وأحسب وأجاوب عن الجهاز وأحفظ ملاحظاتك محليًا. هالطلب بحاجة لاتصال.</string>
+    <string name="sana_workspace_title">مساحة سَنا الخاصة</string>
 </resources>

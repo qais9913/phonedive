@@ -510,4 +510,5 @@
     <string name="focus_home">Return home</string>
     <string name="focus_remove">Remove restriction</string>
     <string name="sana_offline_help">Offline: I can open apps, scroll, answer device and calculation questions, manage local notes and focus limits. This request needs a connection.</string>
+    <string name="sana_workspace_title">Sana private workspace</string>
 </resources>

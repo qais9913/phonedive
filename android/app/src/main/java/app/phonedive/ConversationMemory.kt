@@ -15,7 +15,7 @@ data class ConversationTurn(
  * The text goes to the model with every step of a task, so its size is a direct cost.
  * The newest turns keep their detail. Older turns are short. [MAX_CHARS] limits the total.
  */
-class ConversationMemory {
+class ConversationMemory(private val onRecord: ((ConversationTurn)->Unit)? = null) {
     private val turns = ArrayDeque<ConversationTurn>()
 
     val size: Int @Synchronized get() = turns.size
@@ -26,6 +26,7 @@ class ConversationMemory {
         if (turns.lastOrNull()?.atMs == turn.atMs) turns.removeLast()
         turns.addLast(turn)
         while (turns.size > MAX_TURNS) turns.removeFirst()
+        onRecord?.invoke(turn)
     }
 
     /** The memory as prompt text, oldest first. Empty when there is nothing recent. */
