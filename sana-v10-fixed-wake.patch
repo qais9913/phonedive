@@ -1,0 +1,705 @@
+diff --git a/.gitignore b/.gitignore
+index 067abfa..96cd2cc 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -40,3 +40,8 @@ trace.prev/
+ *.p12
+ *.mobileprovision
+ .DS_Store
++
++# Pinned downloaded offline wake dependencies (android/scripts/fetch-sana-wake.sh)
++android/app/libs/sherpa-sana.aar*
++android/app/src/main/assets/sana-wake/*.onnx
++android/app/src/main/assets/sana-wake/tiny-tokens.txt
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 89223be..b25d52c 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         applicationId = "app.sana.personal"
+         minSdk = 30
+         targetSdk = 36
+-        versionCode = 19
+-        versionName = "1.0.17"
++        versionCode = 20
++        versionName = "1.0.18"
+         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
+         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
+@@ -27,6 +27,9 @@ android {
+     // People download the APK directly, so compress the libraries and the code inside it.
+     packaging {
+         jniLibs.useLegacyPackaging = true
++        // Only ARM devices are distributed. The static sherpa AAR also contains an x86
++        // ONNX Runtime shared library, which must not collide with the existing dependency.
++        jniLibs.excludes += setOf("lib/x86/**", "lib/x86_64/**")
+         dex.useLegacyPackaging = true
+     }
+     compileOptions {
+@@ -59,6 +62,7 @@ android {
+ }
+ 
+ dependencies {
++    implementation(files("libs/sherpa-sana.aar"))
+     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+     implementation("androidx.core:core-ktx:1.20.0")
+@@ -69,3 +73,5 @@ dependencies {
+     testImplementation("junit:junit:4.13.2")
+     testImplementation("org.json:json:20240303")
+ }
++
++// Download exact, pinned speech assets using android/scripts/fetch-sana-wake.sh before building.
+diff --git a/android/app/proguard-rules.pro b/android/app/proguard-rules.pro
+index ce6f988..4b8425e 100644
+--- a/android/app/proguard-rules.pro
++++ b/android/app/proguard-rules.pro
+@@ -6,3 +6,6 @@
+ -keep class ai.onnxruntime.** { *; }
+ 
+ # org.webrtc is kept by the rules inside stream-webrtc-android.
++
++# Native SpeechRecognizer JNI references model config and result classes by name.
++-keep class com.k2fsa.sherpa.onnx.** { *; }
+diff --git a/android/app/src/main/assets/sana-wake/LICENSE-sherpa-onnx.txt b/android/app/src/main/assets/sana-wake/LICENSE-sherpa-onnx.txt
+new file mode 100644
+index 0000000..d645695
+--- /dev/null
++++ b/android/app/src/main/assets/sana-wake/LICENSE-sherpa-onnx.txt
+@@ -0,0 +1,202 @@
++
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright [yyyy] [name of copyright owner]
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff --git a/android/app/src/main/assets/sana-wake/LICENSE-whisper.txt b/android/app/src/main/assets/sana-wake/LICENSE-whisper.txt
+new file mode 100644
+index 0000000..d255525
+--- /dev/null
++++ b/android/app/src/main/assets/sana-wake/LICENSE-whisper.txt
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2022 OpenAI
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/android/app/src/main/java/app/phonedive/AgentService.kt b/android/app/src/main/java/app/phonedive/AgentService.kt
+index 46746da..814f6f5 100644
+--- a/android/app/src/main/java/app/phonedive/AgentService.kt
++++ b/android/app/src/main/java/app/phonedive/AgentService.kt
+@@ -158,7 +158,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
+         voice = Voice(this, prefs, this)
+         wake = WakeWord(this, { prefs.arabicWakeWord }, { onWakeWordDetected() }) {
+             wakeInvalid = true
+-            if (localStandby) endSession("custom wake phrase not enrolled")
++            if (localStandby) endSession("local wake model unavailable")
+             else if (sessionOn) {
+                 overlay.state(AgentState.IDLE)
+                 overlay.agentText(Strings.of(this, prefs).getString(R.string.wake_ar_unavailable), 6000)
+@@ -688,7 +688,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
+         val allowed = PersistentWakeSupport.canRestore(
+             enabled = prefs.persistentWake, selected = PersistentWakeSupport.isSelected(this@AgentService),
+             permissions = PersistentWakeSupport.permissions(this@AgentService), wakeMode = prefs.micMode == "wake",
+-            trained = !prefs.arabicWakeWord || WakeProfileStore.load(this) != null,
++            trained = true,
+             credentials = prefs.hasActiveCredentials && (prefs.provider != "skydive" || prefs.screenshotConsent),
+             accessConnected = instance === this
+         )
+diff --git a/android/app/src/main/java/app/phonedive/MainActivity.kt b/android/app/src/main/java/app/phonedive/MainActivity.kt
+index eaad842..93d6234 100644
+--- a/android/app/src/main/java/app/phonedive/MainActivity.kt
++++ b/android/app/src/main/java/app/phonedive/MainActivity.kt
+@@ -496,10 +496,7 @@ class MainActivity : Activity() {
+         })
+         voiceCard.addView(mutedText(getString(R.string.media_guard_hint)), lp(bottom = 8))
+         voiceCard.addView(mutedText(getString(R.string.hint_arabic_wake)), lp(bottom = 8))
+-        voiceCard.addView(pillButton(getString(R.string.wake_train_title), accentBlue) {
+-            val wasPersistent = prefs.persistentWake
+-            WakeTrainingDialog.show(this) { if (wasPersistent) preparePersistentWake() else refresh() }
+-        }, lp(bottom = 8))
++
+         voiceCard.addView(switchRow(getString(R.string.auto_screen_on_wake), prefs.autoScreenOnWake && prefs.screenshotConsent) { on ->
+             if (!on) { prefs.autoScreenOnWake = false; refresh() }
+             else AlertDialog.Builder(this, dialogTheme).setTitle(R.string.auto_screen_on_wake)
+@@ -732,10 +729,6 @@ class MainActivity : Activity() {
+             Toast.makeText(this, R.string.allow_screens_hint, Toast.LENGTH_LONG).show()
+             return
+         }
+-        if (prefs.arabicWakeWord && WakeProfileStore.load(this) == null) {
+-            WakeTrainingDialog.show(this) { preparePersistentWake() }
+-            return
+-        }
+         if (!PersistentWakeSupport.permissions(this)) {
+             val required = mutableListOf<String>()
+             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+@@ -760,8 +753,7 @@ class MainActivity : Activity() {
+     private fun enablePersistentWake() {
+         val svc = AgentService.instance ?: return
+         val roleHeld = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+-        if (!roleHeld || !PersistentWakeSupport.permissions(this) || !prefs.hasActiveCredentials ||
+-            (prefs.arabicWakeWord && WakeProfileStore.load(this) == null)) return
++        if (!roleHeld || !PersistentWakeSupport.permissions(this) || !prefs.hasActiveCredentials) return
+         if (prefs.provider == "skydive" && !prefs.screenshotConsent) return
+         if (svc.sessionActive) svc.endSession("settings changed")
+         prefs.micMode = "wake"
+diff --git a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+index 983daeb..dc92c09 100644
+--- a/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
++++ b/android/app/src/main/java/app/phonedive/MalakWakeWord.kt
+@@ -5,7 +5,7 @@ import android.os.Handler
+ import android.os.Looper
+ import android.widget.Toast
+ 
+-/** Only the owner-trained wake phrase is enabled; no bundled branded hotword. */
++/** Fixed, bundled offline Sana speech recognition; no recording samples required. */
+ class WakeWord(context: Context, private val arabic: () -> Boolean, onWake: () -> Unit, onUnavailable: () -> Unit) {
+     private val detector = MalakWakeWord(context, onWake, onUnavailable)
+     val active get() = detector.active
+@@ -13,51 +13,50 @@ class WakeWord(context: Context, private val arabic: () -> Boolean, onWake: () -
+     fun start() = detector.start()
+     fun stop() = detector.stop()
+     fun release() = detector.release()
+-    fun testPcmFile(path: String): String = "Offline template detector: use the enrollment test."
++    fun testPcmFile(path: String): String = "Bundled Sana speech detector; use the microphone test."
+ }
+ 
+ internal object MalakPhrase {
+     fun matches(text: String): Boolean = SanaWakeAliases.accepted(text)
+ }
+ 
+-/** No OS language pack or cloud recognizer. Only local acoustic templates enrolled by the owner. */
+ internal class MalakWakeWord(private val context: Context, private val onWake: () -> Unit, private val onUnavailable: () -> Unit) {
+     private val main = Handler(Looper.getMainLooper())
+     private val capture = WakeAudioCapture(context)
++    private val model = SanaWakeRecognizer(context.applicationContext)
+     @Volatile private var generation = 0L
+     @Volatile private var released = false
+     val active get() = capture.active
+-    @Volatile private var matchDiagnostic: String = "—"
++    @Volatile private var matchDiagnostic: String = "local model: ready to load"
+     val diagnostic: String get() = "$matchDiagnostic / ${capture.diagnostic}"
+ 
+     fun start() {
+         if (released || capture.active) return
+-        val profiles = WakeProfileStore.loadAll(context)
+         val id = ++generation
+-        if (profiles.isEmpty()) { main.post { if (!released && generation == id) unavailable() }; return }
+         capture.start(continuous = true, onSegment = { pcm ->
+-            val template = WakeAcoustics.features(pcm)
+-            val scores = if (template != null) profiles.mapNotNull { profile ->
+-                val median = profile.samples.map { WakeAcoustics.distance(template, it) }.sorted().getOrNull(1)
+-                median?.let { Triple(profile.phrase, it, profile.threshold) }
+-            } else emptyList()
+-            // Compare each enrolled phrase independently, not a pooled set of unrelated utterances.
+-            val best = scores.minByOrNull { it.second / it.third }
+-            val match = best != null && best.second <= best.third
+-            matchDiagnostic = if (best == null || !best.second.isFinite()) "—"
+-                else String.format(java.util.Locale.US, "%s %.2f / %.2f", best.first, best.second, best.third)
++            val match = runCatching { model.detects(pcm) }.getOrElse { false }
++            // Never retain or display incidental speech in the diagnostics.
++            matchDiagnostic = if (match) "wake phrase: matched" else "wake phrase: waiting"
+             if (match) {
+                 main.post { if (!released && id == generation) { capture.stop(); chime(); onWake() } }
+                 true
+             } else false
+         }, onFailure = {
+-            // Temporary microphone contention/silencing is recoverable. The service watchdog
+-            // will restart this detector as soon as it is safe to do so.
+-            L.w("MalakWakeWord", "Local wake audio interrupted; waiting for rearm")
++            L.w("SanaWake", "Local wake audio interrupted; waiting for rearm")
++        }, onPrepare = {
++            val ok = model.prepare()
++            matchDiagnostic = if (ok) "local model: ready" else "local model: unavailable"
++            if (!ok) main.post { if (!released && id == generation) unavailable() }
++            ok && !released && id == generation
+         })
+     }
+     fun stop() { generation++; capture.stop() }
+-    fun release() { released = true; stop() }
++    fun release() {
++        released = true
++        stop()
++        // Model decode or initialization may still hold the native recognizer lock.
++        Thread({ model.release() }, "Sana-release-wake").start()
++    }
+     private fun chime() {
+         runCatching {
+             val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 65)
+diff --git a/android/app/src/main/java/app/phonedive/SanaWakeAliases.kt b/android/app/src/main/java/app/phonedive/SanaWakeAliases.kt
+index 35160be..dcd45eb 100644
+--- a/android/app/src/main/java/app/phonedive/SanaWakeAliases.kt
++++ b/android/app/src/main/java/app/phonedive/SanaWakeAliases.kt
+@@ -5,4 +5,16 @@ internal object SanaWakeAliases {
+     val phrases = listOf("يا سنا", "هاي سنا", "Hey Sana")
+     fun index(text: String): Int = phrases.indexOfFirst { Words.norm(it) == Words.norm(text) }
+     fun accepted(text: String): Boolean = index(text) >= 0
++
++    // Arabic ASR can join the vocative particle or spell Sana with a taa marbuta.
++    // Keep exact whole utterances, not substring, sound-alike names or arbitrary commands.
++    private val recognitionForms = setOf("ياسنا", "ياسنه", "ياسناء", "ياسنن", "ياسينا", "هايسنا", "هايسنه", "haisana", "heysana")
++    fun recognized(text: String): Boolean {
++        val compact = Words.norm(text).replace(" ", "")
++        if (compact in recognitionForms) return true
++        // Repeating the call without a break is also a wake request. Never accept arbitrary suffixes.
++        return recognitionForms.any { first ->
++            compact.startsWith(first) && compact.removePrefix(first) in recognitionForms
++        }
++    }
+ }
+diff --git a/android/app/src/main/java/app/phonedive/SanaWakeRecognizer.kt b/android/app/src/main/java/app/phonedive/SanaWakeRecognizer.kt
+new file mode 100644
+index 0000000..8203231
+--- /dev/null
++++ b/android/app/src/main/java/app/phonedive/SanaWakeRecognizer.kt
+@@ -0,0 +1,64 @@
++package app.phonedive
++
++import android.content.Context
++import com.k2fsa.sherpa.onnx.OfflineModelConfig
++import com.k2fsa.sherpa.onnx.OfflineRecognizer
++import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
++import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
++
++/**
++ * Bundled multilingual speech model, forced Arabic for the fixed wake phrase.
++ * Only short microphone utterances are processed in RAM; no enrollment, files, cloud or
++ * access to the playback stream. The whole utterance must match an allowed wake spelling.
++ */
++internal class SanaWakeRecognizer(private val context: Context) {
++    private var recognizer: OfflineRecognizer? = null
++    private var closed = false
++
++    @Synchronized
++    fun prepare(): Boolean {
++        if (closed) return false
++        if (recognizer != null) return true
++        return runCatching {
++            recognizer = OfflineRecognizer(
++                assetManager = context.assets,
++                config = OfflineRecognizerConfig(
++                    modelConfig = OfflineModelConfig(
++                        whisper = OfflineWhisperModelConfig(
++                            encoder = "sana-wake/tiny-encoder.int8.onnx",
++                            decoder = "sana-wake/tiny-decoder.int8.onnx",
++                            language = "ar",
++                            task = "transcribe",
++                            tailPaddings = 1000
++                        ),
++                        tokens = "sana-wake/tiny-tokens.txt",
++                        numThreads = 2,
++                        debug = false
++                    )
++                )
++            )
++            true
++        }.getOrElse { L.w("SanaWake", "Local model initialization failed"); false }
++    }
++
++    @Synchronized
++    fun detects(pcm: ShortArray): Boolean {
++        val model = recognizer ?: return false
++        if (closed || pcm.size !in 3200..48000) return false
++        val stream = model.createStream()
++        return try {
++            stream.acceptWaveform(FloatArray(pcm.size) { pcm[it] / 32768f }, 16000)
++            model.decode(stream)
++            SanaWakeAliases.recognized(model.getResult(stream).text)
++        } finally {
++            stream.release()
++        }
++    }
++
++    @Synchronized
++    fun release() {
++        closed = true
++        runCatching { recognizer?.release() }
++        recognizer = null
++    }
++}
+diff --git a/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt b/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
+index 91fbc32..2032958 100644
+--- a/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
++++ b/android/app/src/main/java/app/phonedive/WakeAudioCapture.kt
+@@ -24,7 +24,7 @@ internal class WakeAudioCapture(private val context: Context) {
+     @Volatile var clientSilenced = false
+         private set
+ 
+-    @Synchronized fun start(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit, onLevel: (Int) -> Unit = {}) {
++    @Synchronized fun start(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit, onLevel: (Int) -> Unit = {}, onPrepare: () -> Boolean = { true }) {
+         val previous = current
+         if (previous?.running == true) return
+         // A stopped worker must finish releasing its recorder before a replacement can acquire it.
+@@ -35,7 +35,10 @@ internal class WakeAudioCapture(private val context: Context) {
+         val run = Run()
+         clientSilenced = false
+         diagnostic = "mic: starting"
+-        run.worker = Thread({ capture(run, continuous, onSegment, onFailure, onLevel) }, "Malak-local-wake")
++        run.worker = Thread({
++            try { if (onPrepare() && run.running) capture(run, continuous, onSegment, onFailure, onLevel) }
++            finally { run.running = false }
++        }, "Malak-local-wake")
+         current = run
+         run.worker.start()
+     }
+diff --git a/android/app/src/main/res/values-ar/strings.xml b/android/app/src/main/res/values-ar/strings.xml
+index c9715e1..cac7ab9 100644
+--- a/android/app/src/main/res/values-ar/strings.xml
++++ b/android/app/src/main/res/values-ar/strings.xml
+@@ -451,8 +451,8 @@
+     <string name="notif_standby_text">استماع محلي لكلمة النداء المختارة دون مشاركة الشاشة. اضغط إنهاء للإيقاف.</string>
+     <string name="notif_standby_unlock">تم سماع النداء. افتح قفل هاتفك للمتابعة.</string>
+     <string name="switch_arabic_wake">كلمة النداء الخاصة</string>
+-    <string name="hint_arabic_wake">درّب أي كلمة بثلاث تسجيلات. يعمل محليًا دون حزم اللغة.</string>
+-    <string name="wake_ar_unavailable">درّب كلمة النداء من الإعدادات أولًا، أو اضغط للتحدث.</string>
++    <string name="hint_arabic_wake">قل «يا سَنا» ثم اسكت لحظة. يعمل محرك النداء محليًا دون تسجيل أو تدريب أو حزم لغة.</string>
++    <string name="wake_ar_unavailable">تعذّر تشغيل محرك النداء المحلي. افتح التطبيق مجددًا أو اضغط للتحدث.</string>
+     <string name="wake_train_title">تدريب كلمة النداء</string>
+     <string name="wake_train_phrase">كلمة النداء التي تختارها</string>
+     <string name="wake_train_intro">اختَر أحد النداءات الثلاثة وسجّله ثلاث مرات بمكان هادئ. افتح التدريب مرة أخرى لتسجيل النداء التالي؛ تبقى النداءات السابقة محفوظة. تُحفظ الخصائص الصوتية محليًا فقط.</string>
+@@ -467,14 +467,14 @@
+     <string name="auto_screen_on_wake">رؤية الشاشة تلقائيًا بعد النداء</string>
+     <string name="auto_screen_on_wake_hint">بعد موافقتك، يمكن للمساعد المختار استلام لقطات الشاشة عند النداء والهاتف مفتوح. يتوقف إرسالها عند القفل. قد تتطلب المشاركة المباشرة للفيديو موافقة أندرويد.</string>
+     <string name="persistent_wake_title">مساعد النظام الجاهز دائمًا</string>
+-    <string name="persistent_wake_hint">اختَر سَنا كمساعد رقمي افتراضي. بموافقتك يستمع محليًا لكلمة النداء التي درّبتها، مع إشعار دائم، حتى عند إطفاء الشاشة. لا يرسل صوتًا للسحابة ولا ينفذ أوامر أثناء القفل. قد يستهلك بطارية إضافية. يمكنك إيقافه من هنا أو من الإشعار.</string>
++    <string name="persistent_wake_hint">اختَر سَنا كمساعد رقمي افتراضي. بموافقتك يستمع محليًا لكلمة «يا سَنا» بمحرك مدمج وإشعار دائم حتى عند إطفاء الشاشة، دون تدريب. لا يرسل صوتًا للسحابة ولا ينفذ أوامر أثناء القفل. قد يستهلك بطارية إضافية. يمكنك إيقافه من هنا أو من الإشعار.</string>
+     <string name="persistent_wake_enable">تشغيل المساعد الجاهز دائمًا</string>
+     <string name="persistent_wake_disable">إيقاف المساعد الجاهز دائمًا</string>
+     <string name="persistent_wake_refresh">تحديث تشخيص النداء</string>
+     <string name="persistent_wake_provider">اربط مزود الذكاء الاصطناعي أولًا.</string>
+     <string name="persistent_wake_role_needed">اختَر سَنا كمساعد رقمي افتراضي من إعدادات النظام.</string>
+     <string name="persistent_wake_off">متوقف</string>
+-    <string name="persistent_wake_status">مساعد النظام: %1$s\nصلاحية التحكم: %2$s\nخدمة المايك: %3$s\nكاشف النداء: %4$s\nالجاهزية الدائمة: %5$s\nآخر توقف: %6$s\nآخر تطابق النداء / الحد: %7$s</string>
++    <string name="persistent_wake_status">مساعد النظام: %1$s\nصلاحية التحكم: %2$s\nخدمة المايك: %3$s\nكاشف النداء: %4$s\nالجاهزية الدائمة: %5$s\nآخر توقف: %6$s\nحالة النداء: %7$s</string>
+     <string name="wake_train_replace">تم قبول تسجيلين. سجّل العينة الثالثة مرة أخرى.</string>
+     <string name="button_only_voice">المايك مطفأ حتى ضغط زر المساعد</string>
+     <string name="button_only_hint">يتوقف تسجيل الصوت تمامًا أثناء الانتظار. استدعِ المساعد من زر النظام أو إيماءة المساعد ليبدأ المايك أثناء المحادثة فقط. النداء الصوتي يتطلب الاستماع المحلي وظهور مؤشّر أندرويد للمايك.</string>
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 8e56cd7..dba1f1e 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -451,8 +451,8 @@
+     <string name="notif_standby_text">Listening locally for the selected wake word. No screen sharing. Tap End to stop.</string>
+     <string name="notif_standby_unlock">Wake word heard. Unlock your phone to continue.</string>
+     <string name="switch_arabic_wake">Custom trained wake phrase</string>
+-    <string name="hint_arabic_wake">Train any phrase with three recordings. Works locally without an Android language pack.</string>
+-    <string name="wake_ar_unavailable">Train your wake phrase in Settings first, or tap to talk.</string>
++    <string name="hint_arabic_wake">Say “Ya Sana”. The bundled local speech model requires no voice training or language download. Pause briefly after the phrase.</string>
++    <string name="wake_ar_unavailable">The built-in local wake model could not start. Reopen the app or tap to talk.</string>
+     <string name="wake_train_title">Train wake phrase</string>
+     <string name="wake_train_phrase">Your wake phrase</string>
+     <string name="wake_train_intro">Choose one of the three shown calls and record it three times in a quiet place. Reopen training for the next call; enrolled calls are retained. Only local acoustic features are stored.</string>
+@@ -467,14 +467,14 @@
+     <string name="auto_screen_on_wake">Automatic screen snapshots after wake</string>
+     <string name="auto_screen_on_wake_hint">When explicitly enabled, the selected assistant may receive accessibility screenshots after a wake request while the phone is unlocked. Screen sharing stops at lock. Live video may still require Android consent.</string>
+     <string name="persistent_wake_title">Always-ready system assistant</string>
+-    <string name="persistent_wake_hint">Choose Sana as your default digital assistant. With your permission, it listens locally for your trained phrase with an ongoing notification, including when the screen is off. Nothing is sent to the cloud and no phone actions run while locked. This can increase battery use. Stop anytime from the app or notification.</string>
++    <string name="persistent_wake_hint">Choose Sana as your default digital assistant. With your permission, it listens locally for “Ya Sana” using a bundled speech model and an ongoing notification, including when the screen is off. No training required. Nothing is sent to the cloud and no phone actions run while locked. This can increase battery use. Stop anytime from the app or notification.</string>
+     <string name="persistent_wake_enable">Enable always-ready assistant</string>
+     <string name="persistent_wake_disable">Turn off always-ready assistant</string>
+     <string name="persistent_wake_refresh">Refresh wake status</string>
+     <string name="persistent_wake_provider">Set up an AI provider first.</string>
+     <string name="persistent_wake_role_needed">Select Sana as the default digital assistant in system settings.</string>
+     <string name="persistent_wake_off">Off</string>
+-    <string name="persistent_wake_status">System assistant: %1$s\nPhone control: %2$s\nForeground mic: %3$s\nLocal detector: %4$s\nAlways ready: %5$s\nLast stop: %6$s\nLast phrase distance / threshold: %7$s</string>
++    <string name="persistent_wake_status">System assistant: %1$s\nPhone control: %2$s\nForeground mic: %3$s\nLocal detector: %4$s\nAlways ready: %5$s\nLast stop: %6$s\nWake status: %7$s</string>
+     <string name="wake_train_replace">Two examples matched. Record the third again.</string>
+     <string name="button_only_voice">Mic off until assistant button</string>
+     <string name="button_only_hint">Microphone is fully off while waiting. Long-press the assistant shortcut or use the system assistant gesture; the mic opens only for that conversation. Voice wake mode necessarily listens locally and displays the Android mic indicator.</string>
+diff --git a/android/app/src/test/java/app/phonedive/SanaFixedWakeTest.kt b/android/app/src/test/java/app/phonedive/SanaFixedWakeTest.kt
+new file mode 100644
+index 0000000..3960f43
+--- /dev/null
++++ b/android/app/src/test/java/app/phonedive/SanaFixedWakeTest.kt
+@@ -0,0 +1,32 @@
++package app.phonedive
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class SanaFixedWakeTest {
++    @Test fun ArabicPhraseWithDiacritics() {
++        assertTrue(SanaWakeAliases.recognized("يَا سَنَا!"))
++        assertTrue(SanaWakeAliases.recognized("يا سنا"))
++    }
++    @Test fun AlternativeSpellingFromJordanianSpeech() {
++        assertTrue(SanaWakeAliases.recognized("يا سنة"))
++        assertTrue(SanaWakeAliases.recognized("ياسنة"))
++        assertTrue(SanaWakeAliases.recognized("يأسنا"))
++        assertTrue(SanaWakeAliases.recognized("يأسنن"))
++        assertTrue(SanaWakeAliases.recognized("يا سناء"))
++        assertTrue(SanaWakeAliases.recognized("يأسينا"))
++        assertTrue(SanaWakeAliases.recognized("يا سنا يا سنة"))
++    }
++    @Test fun RejectSimilarNames() {
++        for (s in listOf("يا سامي", "يا سالم", "يا سارة", "يا سمك", "يا نام", "يا سناء الدين", "يا أسامة"))
++            assertFalse(s, SanaWakeAliases.recognized(s))
++    }
++    @Test fun RejectIncidentalSpeechAndUnrelatedAudio() {
++        for (s in listOf("", "سنا", "سنة جديدة", "السلام عليكم", "مرحبا يا سنا", "يا سنا افتح واتساب", "يا سيا مي"))
++            assertFalse(s, SanaWakeAliases.recognized(s))
++    }
++    @Test fun RecognizeExplicitEnglishAliases() {
++        assertTrue(SanaWakeAliases.recognized("Hey Sana"))
++        assertTrue(SanaWakeAliases.recognized("هاي سنا"))
++    }
++}
+diff --git a/android/scripts/fetch-sana-wake.sh b/android/scripts/fetch-sana-wake.sh
+new file mode 100644
+index 0000000..a649665
+--- /dev/null
++++ b/android/scripts/fetch-sana-wake.sh
+@@ -0,0 +1,22 @@
++#!/usr/bin/env bash
++set -euo pipefail
++cd "$(dirname "$0")/.."
++assets=app/src/main/assets/sana-wake
++aar=app/libs/sherpa-sana.aar
++mkdir -p "$assets" app/libs
++verify() { printf '%s  %s\n' "$1" "$2" | sha256sum -c --status; }
++if ! verify b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471 "$aar" 2>/dev/null; then
++  curl --fail --location --retry 2 -o "$aar.tmp" https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar
++  verify b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471 "$aar.tmp"; mv "$aar.tmp" "$aar"
++fi
++if ! verify d24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434 "$assets/tiny-encoder.int8.onnx" 2>/dev/null || ! verify d2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925 "$assets/tiny-decoder.int8.onnx" 2>/dev/null || ! verify b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126 "$assets/tiny-tokens.txt" 2>/dev/null; then
++  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
++  curl --fail --location --retry 2 -o "$tmp/model.tar.bz2" https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2
++  verify c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1 "$tmp/model.tar.bz2"
++  tar xjf "$tmp/model.tar.bz2" -C "$tmp" sherpa-onnx-whisper-tiny/{tiny-encoder.int8.onnx,tiny-decoder.int8.onnx,tiny-tokens.txt}
++  dir="$tmp/sherpa-onnx-whisper-tiny"
++  verify d24fb083ae3b1041fc24e97971d60e280c9342201fbb67b0ab428a8b4a51a434 "$dir/tiny-encoder.int8.onnx"
++  verify d2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925 "$dir/tiny-decoder.int8.onnx"
++  verify b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126 "$dir/tiny-tokens.txt"
++  cp "$dir/"* "$assets/"
++fi
+diff --git a/docs/sana-fixed-wake.md b/docs/sana-fixed-wake.md
+new file mode 100644
+index 0000000..a193598
+--- /dev/null
++++ b/docs/sana-fixed-wake.md
+@@ -0,0 +1,13 @@
++# Sana 1.0.18: fixed offline wake phrase
++
++The app no longer prompts the owner to enroll recordings. The existing explicit microphone, accessibility, assistant-role and persistent standby controls remain. Enable always-ready mode, wait for the model status to be ready, and say "يا سنا" followed by a short pause. The local model receives only short microphone segments and never uploads them or stores arbitrary transcripts. Lock screen detection cannot unlock the phone or run actions.
++
++The Arabic recognizer uses the multilingual OpenAI Whisper tiny model (MIT) via sherpa-onnx 1.13.8 (Apache-2.0), with both encoder and decoder quantized. Exact model and AAR hashes are in android/scripts/fetch-sana-wake.sh. Before Gradle runs, execute:
++
++    bash android/scripts/fetch-sana-wake.sh
++    cd android
++    ./gradlew testDebugUnitTest assembleRelease
++
++Only ARM native libraries are distributed. The additional model increases APK size and CPU/RAM use. Android still applies microphone, foreground-service and lock restrictions. This is not a privileged hardware hotword DSP service and is not speaker authentication. Voice-activated apps must remain opt-in. A pause after the fixed wake phrase is required; words embedded in other speech are intentionally ignored to reduce false wakes. Test on the actual Galaxy A17 5G with screen on and locked, and with media playing at normal volume.
++
++Optional enrollment data from older versions is not read by wake runtime, and user data is not deleted. The new version uses application ID app.sana.personal and versionCode 20; distribute only after verifying the same permanent signing certificate.
