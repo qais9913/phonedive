@@ -17,8 +17,8 @@ android {
         applicationId = "app.sana.personal"
         minSdk = 30
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.0.17"
+        versionCode = 20
+        versionName = "1.0.18"
         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
@@ -27,6 +27,9 @@ android {
     // People download the APK directly, so compress the libraries and the code inside it.
     packaging {
         jniLibs.useLegacyPackaging = true
+        // Only ARM devices are distributed. The static sherpa AAR also contains an x86
+        // ONNX Runtime shared library, which must not collide with the existing dependency.
+        jniLibs.excludes += setOf("lib/x86/**", "lib/x86_64/**")
         dex.useLegacyPackaging = true
     }
     compileOptions {
@@ -59,6 +62,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/sherpa-sana.aar"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("androidx.core:core-ktx:1.20.0")
@@ -69,3 +73,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+// Download exact, pinned speech assets using android/scripts/fetch-sana-wake.sh before building.

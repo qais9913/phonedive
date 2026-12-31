@@ -451,8 +451,8 @@
     <string name="notif_standby_text">استماع محلي لكلمة النداء المختارة دون مشاركة الشاشة. اضغط إنهاء للإيقاف.</string>
     <string name="notif_standby_unlock">تم سماع النداء. افتح قفل هاتفك للمتابعة.</string>
     <string name="switch_arabic_wake">كلمة النداء الخاصة</string>
-    <string name="hint_arabic_wake">درّب أي كلمة بثلاث تسجيلات. يعمل محليًا دون حزم اللغة.</string>
-    <string name="wake_ar_unavailable">درّب كلمة النداء من الإعدادات أولًا، أو اضغط للتحدث.</string>
+    <string name="hint_arabic_wake">قل «يا سَنا» ثم اسكت لحظة. يعمل محرك النداء محليًا دون تسجيل أو تدريب أو حزم لغة.</string>
+    <string name="wake_ar_unavailable">تعذّر تشغيل محرك النداء المحلي. افتح التطبيق مجددًا أو اضغط للتحدث.</string>
     <string name="wake_train_title">تدريب كلمة النداء</string>
     <string name="wake_train_phrase">كلمة النداء التي تختارها</string>
     <string name="wake_train_intro">اختَر أحد النداءات الثلاثة وسجّله ثلاث مرات بمكان هادئ. افتح التدريب مرة أخرى لتسجيل النداء التالي؛ تبقى النداءات السابقة محفوظة. تُحفظ الخصائص الصوتية محليًا فقط.</string>
@@ -467,14 +467,14 @@
     <string name="auto_screen_on_wake">رؤية الشاشة تلقائيًا بعد النداء</string>
     <string name="auto_screen_on_wake_hint">بعد موافقتك، يمكن للمساعد المختار استلام لقطات الشاشة عند النداء والهاتف مفتوح. يتوقف إرسالها عند القفل. قد تتطلب المشاركة المباشرة للفيديو موافقة أندرويد.</string>
     <string name="persistent_wake_title">مساعد النظام الجاهز دائمًا</string>
-    <string name="persistent_wake_hint">اختَر سَنا كمساعد رقمي افتراضي. بموافقتك يستمع محليًا لكلمة النداء التي درّبتها، مع إشعار دائم، حتى عند إطفاء الشاشة. لا يرسل صوتًا للسحابة ولا ينفذ أوامر أثناء القفل. قد يستهلك بطارية إضافية. يمكنك إيقافه من هنا أو من الإشعار.</string>
+    <string name="persistent_wake_hint">اختَر سَنا كمساعد رقمي افتراضي. بموافقتك يستمع محليًا لكلمة «يا سَنا» بمحرك مدمج وإشعار دائم حتى عند إطفاء الشاشة، دون تدريب. لا يرسل صوتًا للسحابة ولا ينفذ أوامر أثناء القفل. قد يستهلك بطارية إضافية. يمكنك إيقافه من هنا أو من الإشعار.</string>
     <string name="persistent_wake_enable">تشغيل المساعد الجاهز دائمًا</string>
     <string name="persistent_wake_disable">إيقاف المساعد الجاهز دائمًا</string>
     <string name="persistent_wake_refresh">تحديث تشخيص النداء</string>
     <string name="persistent_wake_provider">اربط مزود الذكاء الاصطناعي أولًا.</string>
     <string name="persistent_wake_role_needed">اختَر سَنا كمساعد رقمي افتراضي من إعدادات النظام.</string>
     <string name="persistent_wake_off">متوقف</string>
-    <string name="persistent_wake_status">مساعد النظام: %1$s\nصلاحية التحكم: %2$s\nخدمة المايك: %3$s\nكاشف النداء: %4$s\nالجاهزية الدائمة: %5$s\nآخر توقف: %6$s\nآخر تطابق النداء / الحد: %7$s</string>
+    <string name="persistent_wake_status">مساعد النظام: %1$s\nصلاحية التحكم: %2$s\nخدمة المايك: %3$s\nكاشف النداء: %4$s\nالجاهزية الدائمة: %5$s\nآخر توقف: %6$s\nحالة النداء: %7$s</string>
     <string name="wake_train_replace">تم قبول تسجيلين. سجّل العينة الثالثة مرة أخرى.</string>
     <string name="button_only_voice">المايك مطفأ حتى ضغط زر المساعد</string>
     <string name="button_only_hint">يتوقف تسجيل الصوت تمامًا أثناء الانتظار. استدعِ المساعد من زر النظام أو إيماءة المساعد ليبدأ المايك أثناء المحادثة فقط. النداء الصوتي يتطلب الاستماع المحلي وظهور مؤشّر أندرويد للمايك.</string>

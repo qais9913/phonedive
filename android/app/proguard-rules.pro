@@ -6,3 +6,6 @@
 -keep class ai.onnxruntime.** { *; }
 
 # org.webrtc is kept by the rules inside stream-webrtc-android.
+
+# Native SpeechRecognizer JNI references model config and result classes by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

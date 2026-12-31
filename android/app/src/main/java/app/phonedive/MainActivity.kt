@@ -496,10 +496,7 @@ class MainActivity : Activity() {
         })
         voiceCard.addView(mutedText(getString(R.string.media_guard_hint)), lp(bottom = 8))
         voiceCard.addView(mutedText(getString(R.string.hint_arabic_wake)), lp(bottom = 8))
-        voiceCard.addView(pillButton(getString(R.string.wake_train_title), accentBlue) {
-            val wasPersistent = prefs.persistentWake
-            WakeTrainingDialog.show(this) { if (wasPersistent) preparePersistentWake() else refresh() }
-        }, lp(bottom = 8))
+
         voiceCard.addView(switchRow(getString(R.string.auto_screen_on_wake), prefs.autoScreenOnWake && prefs.screenshotConsent) { on ->
             if (!on) { prefs.autoScreenOnWake = false; refresh() }
             else AlertDialog.Builder(this, dialogTheme).setTitle(R.string.auto_screen_on_wake)
@@ -732,10 +729,6 @@ class MainActivity : Activity() {
             Toast.makeText(this, R.string.allow_screens_hint, Toast.LENGTH_LONG).show()
             return
         }
-        if (prefs.arabicWakeWord && WakeProfileStore.load(this) == null) {
-            WakeTrainingDialog.show(this) { preparePersistentWake() }
-            return
-        }
         if (!PersistentWakeSupport.permissions(this)) {
             val required = mutableListOf<String>()
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -760,8 +753,7 @@ class MainActivity : Activity() {
     private fun enablePersistentWake() {
         val svc = AgentService.instance ?: return
         val roleHeld = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
-        if (!roleHeld || !PersistentWakeSupport.permissions(this) || !prefs.hasActiveCredentials ||
-            (prefs.arabicWakeWord && WakeProfileStore.load(this) == null)) return
+        if (!roleHeld || !PersistentWakeSupport.permissions(this) || !prefs.hasActiveCredentials) return
         if (prefs.provider == "skydive" && !prefs.screenshotConsent) return
         if (svc.sessionActive) svc.endSession("settings changed")
         prefs.micMode = "wake"

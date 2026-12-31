@@ -158,7 +158,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         voice = Voice(this, prefs, this)
         wake = WakeWord(this, { prefs.arabicWakeWord }, { onWakeWordDetected() }) {
             wakeInvalid = true
-            if (localStandby) endSession("custom wake phrase not enrolled")
+            if (localStandby) endSession("local wake model unavailable")
             else if (sessionOn) {
                 overlay.state(AgentState.IDLE)
                 overlay.agentText(Strings.of(this, prefs).getString(R.string.wake_ar_unavailable), 6000)
@@ -688,7 +688,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         val allowed = PersistentWakeSupport.canRestore(
             enabled = prefs.persistentWake, selected = PersistentWakeSupport.isSelected(this@AgentService),
             permissions = PersistentWakeSupport.permissions(this@AgentService), wakeMode = prefs.micMode == "wake",
-            trained = !prefs.arabicWakeWord || WakeProfileStore.load(this) != null,
+            trained = true,
             credentials = prefs.hasActiveCredentials && (prefs.provider != "skydive" || prefs.screenshotConsent),
             accessConnected = instance === this
         )

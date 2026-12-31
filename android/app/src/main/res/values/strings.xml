@@ -451,8 +451,8 @@
     <string name="notif_standby_text">Listening locally for the selected wake word. No screen sharing. Tap End to stop.</string>
     <string name="notif_standby_unlock">Wake word heard. Unlock your phone to continue.</string>
     <string name="switch_arabic_wake">Custom trained wake phrase</string>
-    <string name="hint_arabic_wake">Train any phrase with three recordings. Works locally without an Android language pack.</string>
-    <string name="wake_ar_unavailable">Train your wake phrase in Settings first, or tap to talk.</string>
+    <string name="hint_arabic_wake">Say “Ya Sana”. The bundled local speech model requires no voice training or language download. Pause briefly after the phrase.</string>
+    <string name="wake_ar_unavailable">The built-in local wake model could not start. Reopen the app or tap to talk.</string>
     <string name="wake_train_title">Train wake phrase</string>
     <string name="wake_train_phrase">Your wake phrase</string>
     <string name="wake_train_intro">Choose one of the three shown calls and record it three times in a quiet place. Reopen training for the next call; enrolled calls are retained. Only local acoustic features are stored.</string>
@@ -467,14 +467,14 @@
     <string name="auto_screen_on_wake">Automatic screen snapshots after wake</string>
     <string name="auto_screen_on_wake_hint">When explicitly enabled, the selected assistant may receive accessibility screenshots after a wake request while the phone is unlocked. Screen sharing stops at lock. Live video may still require Android consent.</string>
     <string name="persistent_wake_title">Always-ready system assistant</string>
-    <string name="persistent_wake_hint">Choose Sana as your default digital assistant. With your permission, it listens locally for your trained phrase with an ongoing notification, including when the screen is off. Nothing is sent to the cloud and no phone actions run while locked. This can increase battery use. Stop anytime from the app or notification.</string>
+    <string name="persistent_wake_hint">Choose Sana as your default digital assistant. With your permission, it listens locally for “Ya Sana” using a bundled speech model and an ongoing notification, including when the screen is off. No training required. Nothing is sent to the cloud and no phone actions run while locked. This can increase battery use. Stop anytime from the app or notification.</string>
     <string name="persistent_wake_enable">Enable always-ready assistant</string>
     <string name="persistent_wake_disable">Turn off always-ready assistant</string>
     <string name="persistent_wake_refresh">Refresh wake status</string>
     <string name="persistent_wake_provider">Set up an AI provider first.</string>
     <string name="persistent_wake_role_needed">Select Sana as the default digital assistant in system settings.</string>
     <string name="persistent_wake_off">Off</string>
-    <string name="persistent_wake_status">System assistant: %1$s\nPhone control: %2$s\nForeground mic: %3$s\nLocal detector: %4$s\nAlways ready: %5$s\nLast stop: %6$s\nLast phrase distance / threshold: %7$s</string>
+    <string name="persistent_wake_status">System assistant: %1$s\nPhone control: %2$s\nForeground mic: %3$s\nLocal detector: %4$s\nAlways ready: %5$s\nLast stop: %6$s\nWake status: %7$s</string>
     <string name="wake_train_replace">Two examples matched. Record the third again.</string>
     <string name="button_only_voice">Mic off until assistant button</string>
     <string name="button_only_hint">Microphone is fully off while waiting. Long-press the assistant shortcut or use the system assistant gesture; the mic opens only for that conversation. Voice wake mode necessarily listens locally and displays the Android mic indicator.</string>

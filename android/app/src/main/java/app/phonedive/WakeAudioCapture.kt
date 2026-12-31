@@ -24,7 +24,7 @@ internal class WakeAudioCapture(private val context: Context) {
     @Volatile var clientSilenced = false
         private set
 
-    @Synchronized fun start(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit, onLevel: (Int) -> Unit = {}) {
+    @Synchronized fun start(continuous: Boolean, onSegment: (ShortArray) -> Boolean, onFailure: () -> Unit, onLevel: (Int) -> Unit = {}, onPrepare: () -> Boolean = { true }) {
         val previous = current
         if (previous?.running == true) return
         // A stopped worker must finish releasing its recorder before a replacement can acquire it.
@@ -35,7 +35,10 @@ internal class WakeAudioCapture(private val context: Context) {
         val run = Run()
         clientSilenced = false
         diagnostic = "mic: starting"
-        run.worker = Thread({ capture(run, continuous, onSegment, onFailure, onLevel) }, "Malak-local-wake")
+        run.worker = Thread({
+            try { if (onPrepare() && run.running) capture(run, continuous, onSegment, onFailure, onLevel) }
+            finally { run.running = false }
+        }, "Malak-local-wake")
         current = run
         run.worker.start()
     }
