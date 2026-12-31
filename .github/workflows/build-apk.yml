@@ -42,7 +42,7 @@ jobs:
           replace(base+'src/main/java/app/phonedive/VoiceService.kt','app.phonedive.END','app.sana.personal.END')
           replace(base+'src/main/java/app/phonedive/AgentService.kt','app.phonedive.DEBUG','app.sana.personal.DEBUG')
           p=Path('docs/sana-personal-signing.md')
-          p.write_text('# Sana Personal release identity\n\nApplication ID: app.sana.personal. This app installs alongside the legacy app.phonedive application. No automatic migration or deletion of its data.\n\nRelease certificate SHA-256: 516d9e687f07d2718164b5485f2da1708e5a1d6371991dfbc049246f0730d05. Keep the same certificate for every future release and increase versionCode. The private signing key must never be committed.\n')
+          assert '516d9e687f07d2718164b5485f2da17008e5a1d6371991dfbc049246f0730d05' in p.read_text()
           PY
           git diff --check
           grep -F 'applicationId = "app.sana.personal"' android/app/build.gradle.kts
