@@ -97,7 +97,7 @@ class VoiceService : Service() {
                 .build()
         }
         const val CHANNEL = "session"
-        const val ACTION_END = "app.phonedive.END"
+        const val ACTION_END = "app.sana.personal.END"
         const val EXTRA_WITH_PROJECTION = "with_projection"
         val projectionFgsReady = MutableStateFlow(false)
 

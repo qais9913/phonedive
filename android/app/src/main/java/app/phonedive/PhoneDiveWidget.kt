@@ -35,7 +35,7 @@ class PhoneDiveWidget : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_TAP = "app.phonedive.WIDGET_TAP"
+        const val ACTION_TAP = "app.sana.personal.WIDGET_TAP"
 
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)

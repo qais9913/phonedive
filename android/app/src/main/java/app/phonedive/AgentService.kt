@@ -891,7 +891,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
 
     companion object {
         const val TAG = "PhoneDive"
-        const val DEBUG_ACTION = "app.phonedive.DEBUG"
+        const val DEBUG_ACTION = "app.sana.personal.DEBUG"
         const val RESUME_WINDOW_MS = 15 * 60_000L
         @Volatile var instance: AgentService? = null
         @Volatile var onStateChanged: (() -> Unit)? = null
