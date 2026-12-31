@@ -455,7 +455,7 @@
     <string name="wake_ar_unavailable">Train your wake phrase in Settings first, or tap to talk.</string>
     <string name="wake_train_title">Train wake phrase</string>
     <string name="wake_train_phrase">Your wake phrase</string>
-    <string name="wake_train_intro">Enter any phrase, then record it three times in a quiet place. Press Record and speak only that phrase. Acoustic features stay on this phone; no raw audio is saved.</string>
+    <string name="wake_train_intro">Choose one of the three shown calls and record it three times in a quiet place. Reopen training for the next call; enrolled calls are retained. Only local acoustic features are stored.</string>
     <string name="wake_train_count">Samples: %1$d / 3</string>
     <string name="wake_train_record">Record a sample</string>
     <string name="wake_train_speak">Say your phrase now, then pause.</string>
@@ -493,9 +493,9 @@
     <string name="journal_delete_question">Delete this note?</string>
     <string name="wake_train_silenced">Android muted this microphone. Close other voice sessions, disconnect Bluetooth if needed, and retry.</string>
     <string name="voice_isolation_title">Voice isolation</string>
-    <string name="voice_isolation_hint">Use the physical microphone, echo and noise reduction when supported, and temporarily lower media audio during a spoken request. Not guaranteed to isolate a single person.</string>
-    <string name="media_guard_title">Protect against video audio</string>
-    <string name="media_guard_hint">Requests that other media pause during a voice request. If media keeps playing, microphone audio is muted until playback stops.</string>
+    <string name="voice_isolation_hint">Use the physical microphone and supported echo/noise reduction, without changing video volume. Not guaranteed to separate one voice from media.</string>
+    <string name="media_guard_title">Optional: pause listening during media</string>
+    <string name="media_guard_hint">Off by default. When enabled, Sana pauses microphone input during audible playback; it never requests a change to media volume.</string>
     <string name="media_guard_paused">Pause the video to speak to Sana.</string>
     <string name="focus_title">Focus: app limits</string>
     <string name="focus_choose">Choose apps to block</string>
@@ -509,4 +509,5 @@
     <string name="focus_screen_hint">You chose to restrict this app. Leave it or remove the restriction anytime.</string>
     <string name="focus_home">Return home</string>
     <string name="focus_remove">Remove restriction</string>
+    <string name="sana_offline_help">Offline: I can open apps, scroll, answer device and calculation questions, manage local notes and focus limits. This request needs a connection.</string>
 </resources>

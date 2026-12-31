@@ -66,3 +66,12 @@ commands also work. Test on the physical phone before relying on a workflow.
 - Local app limits: select third-party launchable apps in settings or give an explicit exact-label block/unblock command. Requires the already authorized accessibility service. Local restriction page has an immediate removal option, no device administrator, no system-app lockout and no hidden overlays. No lock-screen control.
 - Preserves private encrypted journal, memory, opt-in direct named WhatsApp messages, prior provider integrations and the same package/signing identity. Existing enrolled old brand phrase must be trained again; arbitrary custom phrases are retained. Claude requires its separately running bridge.
 - CI validation is not evidence of real hardware microphone, focus or accessibility behavior. Before relying on the app, test quiet audio and video playback, lock/unlock five times, one app block/unblock, exact named messaging, and check diagnostic route; no bank or other sensitive app automation.
+
+
+## Sana 1.0.14 — phase 1: reliability
+- Retains app ID and signing key. Voice language defaults to auto (Jordanian Arabic, English, French, German, Spanish, Turkish) with device recognizer language-pack support varying by phone.
+- Local enrollment supports independently trained **يا سنا**, **هاي سنا**, and **Hey Sana**. Three examples per call; a prior compatible Sana profile is retained. No automatic speaker authentication.
+- Microphone processing uses physical MIC with supported echo/noise processing by default; no media-audio focus request from the recorder. Optional media guard is off by default and only pauses input if explicitly enabled. Speaker leakage is still possible; device test required.
+- Live failure closes the stale client, re-arms keyword, temporarily avoids retrying a broken/limited engine, and never automatically replays an action. An explicitly configured backup can handle a subsequent request. A working Android language pack is needed for offline speech.
+- Local typed device answers/actions are resolved before opening a Live connection; requested unrecognized online actions report offline state rather than sending to cloud. New Reels scroll shorthand is exact, not speculative.
+- Next phases (not implemented in this release): richer local routines and scheduling, wallet / opt-in transaction parsing, history UI and mascot, additional control integrations.

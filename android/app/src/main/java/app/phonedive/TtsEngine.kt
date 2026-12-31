@@ -90,7 +90,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         stop()
         speaking = true
         onDone = after
-        val useGemini = (mode == "gemini_tts" || (force && prefs.geminiKey != null)) && !prefs.geminiKey.isNullOrBlank()
+        val useGemini = SanaConnectivity.online(context) && (mode == "gemini_tts" || (force && prefs.geminiKey != null)) && !prefs.geminiKey.isNullOrBlank()
         if (useGemini) {
             playJob = scope.launch {
                 val ok = speakGemini(text)

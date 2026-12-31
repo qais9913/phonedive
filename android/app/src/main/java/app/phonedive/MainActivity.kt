@@ -1898,10 +1898,8 @@ class MainActivity : Activity() {
                 })
             }
         }
-        // Global Automatic Backup Failover selector (for all turn-based providers)
-        if (prefs.provider != "skydive" && prefs.provider != "gemini_live" && prefs.provider != "openai_realtime") {
-            addBackupProviderPicker()
-        }
+        // Explicitly configured alternate engine is also available for new requests after a Live failure.
+        addBackupProviderPicker()
     }
 
     // ---- Segmented Voice & TTS Controls ----

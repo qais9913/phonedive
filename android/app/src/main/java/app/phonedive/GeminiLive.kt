@@ -913,7 +913,7 @@ class GeminiLiveClient(
         if (audioTrack != null) return
         val sampleRate = 24000
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
+        val comm = (svc.prefs.liveMicSource == "comm")
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(if (comm) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT)
@@ -958,7 +958,7 @@ class GeminiLiveClient(
             var rec: AudioRecord? = null
             // "comm": VOICE_COMMUNICATION, with echo cancellation from the phone, but a low level for far speech.
             // "mic": the plain microphone at full level. The app then mutes the stream while the model speaks.
-            val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
+            val comm = (svc.prefs.liveMicSource == "comm")
             val source = if (comm) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
             // The wake word can hold the microphone for a moment. Try again a few times.
             for (attempt in 0 until 6) {
@@ -974,7 +974,7 @@ class GeminiLiveClient(
                 main.post { setMicActive(false, false); onError("Could not open microphone for Live mode") }
                 return@launch
             }
-            val isolation = MicIsolation(svc, rec, comm, duckMedia = true)
+            val isolation = MicIsolation(svc, rec, svc.prefs.isolateVoice, duckMedia = true)
             L.i(TAG, "live: microphone open (source=${if (comm) "comm" else "mic"})")
             val buf = ByteArray(chunkBytes)
             var mediaWarning = false

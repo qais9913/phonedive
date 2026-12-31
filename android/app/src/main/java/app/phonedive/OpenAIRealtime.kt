@@ -845,7 +845,7 @@ class OpenAIRealtimeClient(
         if (audioTrack != null) return
         val sampleRate = 24000
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
+        val comm = (svc.prefs.liveMicSource == "comm")
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(if (comm) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT)
@@ -886,7 +886,7 @@ class OpenAIRealtimeClient(
             val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             val chunkBytes = 4800 // 100 ms of 24 kHz 16-bit mono PCM
             var rec: AudioRecord? = null
-            val comm = (svc.prefs.isolateVoice || svc.prefs.liveMicSource == "comm")
+            val comm = (svc.prefs.liveMicSource == "comm")
             val source = if (comm) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
             for (attempt in 0 until 6) {
                 val candidate = runCatching {
@@ -901,7 +901,7 @@ class OpenAIRealtimeClient(
                 main.post { setMicActive(false); onError("Could not open microphone for OpenAI Realtime") }
                 return@launch
             }
-            val isolation = MicIsolation(svc, rec, comm, duckMedia = true)
+            val isolation = MicIsolation(svc, rec, svc.prefs.isolateVoice, duckMedia = true)
             L.i(TAG, "oai-rt: mic open 24kHz (source=${if (comm) "comm" else "mic"})")
             val buf = ByteArray(chunkBytes)
             var mediaWarning = false

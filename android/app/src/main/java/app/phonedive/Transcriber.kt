@@ -554,7 +554,7 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs, 
         for (attempt in 0 until 6) {
             if (!r.alive) return null
             val rec = runCatching {
-                AudioRecord(if (Prefs(context).isolateVoice) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, SileroVad.FRAME * 16))
             }.getOrNull()
             if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {

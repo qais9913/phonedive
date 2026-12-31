@@ -73,17 +73,25 @@ class Agent(private val svc: AgentService) {
 
     // ---- Live Session Lifecycle (Gemini Live + OpenAI Realtime) ----
 
+    @Volatile private var liveEpoch = 0L
+    private var liveRetryAfter = 0L
+
     fun startLiveIfSelected(): Boolean {
+        if (!SanaConnectivity.online(svc) || SystemClock.elapsedRealtime() < liveRetryAfter) return false
         val isSkydive = prefs.provider == "skydive"
         val isGemini = prefs.provider == "gemini_live"
         val isOpenAI = prefs.provider == "openai_realtime"
         if (!isSkydive && !isGemini && !isOpenAI) return false
 
+        stopLive()
+        val epoch = liveEpoch
         val autoSleep = prefs.micMode != "live"
         val sleepAfterMs = prefs.followUpSeconds.coerceAtLeast(4) * 1000L
         val onStateCb: (AgentState, String?) -> Unit = { st, det ->
-            svc.overlay.state(st)
-            if (det != null) svc.overlay.detail(det)
+            if (epoch == liveEpoch) {
+                svc.overlay.state(st)
+                if (det != null) svc.overlay.detail(det)
+            }
         }
         val onUserCb: (String) -> Unit = { txt ->
             if (Words.hasArabic(txt)) userArabic = true
@@ -95,20 +103,28 @@ class Agent(private val svc: AgentService) {
         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
         val onMicSleepCb: () -> Unit = {
             if (prefs.buttonOnlyAssistant) main.post {
-                if (svc.sessionOn && prefs.buttonOnlyAssistant) svc.endSession("button-only idle")
+                if (epoch == liveEpoch && svc.sessionOn && prefs.buttonOnlyAssistant) svc.endSession("button-only idle")
             }
             else if (prefs.micMode == "wake") main.post {
-                if (svc.sessionOn && prefs.micMode == "wake" && liveClient?.micStreaming != true) {
+                if (epoch == liveEpoch && svc.sessionOn && prefs.micMode == "wake" && liveClient?.micStreaming != true) {
                     stopLive()
                     svc.armWakeIfEnabled()
                 }
             } else svc.overlay.state(AgentState.IDLE)
         }
         val onErrCb: (String) -> Unit = { err ->
-            AgentService.recordFault(providerDisplayName(), err)
-            svc.overlay.agentText(err, 6000)
-            svc.overlay.state(AgentState.IDLE)
-            if (prefs.micMode == "wake") svc.armWakeIfEnabled()
+            main.post {
+                // Ignore callbacks from a closed/older connection; never replay an unfinished action.
+                if (epoch == liveEpoch && svc.sessionOn) {
+                    AgentService.recordFault(providerDisplayName(), err)
+                    liveRetryAfter = SystemClock.elapsedRealtime() + if (SessionFault.classify(providerDisplayName(), err).code == 65) 120_000L else 8_000L
+                    stopLive()
+                    svc.overlay.agentText(err, 6000)
+                    svc.overlay.state(AgentState.IDLE)
+                    if (prefs.micMode == "wake") svc.armWakeIfEnabled()
+                    else if (prefs.micMode == "live") svc.voice.start(oneShot = false)
+                }
+            }
         }
 
         if (isSkydive) {
@@ -116,7 +132,6 @@ class Agent(private val svc: AgentService) {
                 svc.overlay.agentText(uiRes.getString(R.string.skydive_sign_in_required), 4500)
                 return false
             }
-            stopLive()
             liveClient = SkydiveClient(
                 svc = svc,
                 auth = skydiveAuth,
@@ -124,7 +139,7 @@ class Agent(private val svc: AgentService) {
                 onAgentTranscript = onAgentCb,
                 onError = onErrCb,
                 onSessionEnded = { notice -> main.post {
-                    if (svc.sessionOn) {
+                    if (epoch == liveEpoch && svc.sessionOn) {
                         if (prefs.persistentWake && prefs.micMode == "wake") svc.resetToKeyword("skydive ended")
                         else svc.endSession("skydive ended", notice)
                     }
@@ -139,7 +154,6 @@ class Agent(private val svc: AgentService) {
                 svc.overlay.agentText(uiRes.getString(R.string.err_add_openai_key), 4500)
                 return false
             }
-            stopLive()
             liveClient = OpenAIRealtimeClient(
                 svc = svc,
                 apiKey = key,
@@ -164,7 +178,6 @@ class Agent(private val svc: AgentService) {
             svc.overlay.agentText(uiRes.getString(R.string.err_add_gemini_key), 4500)
             return false
         }
-        stopLive()
         liveClient = GeminiLiveClient(
             svc = svc,
             apiKey = key,
@@ -185,8 +198,10 @@ class Agent(private val svc: AgentService) {
     }
 
     fun stopLive() {
-        liveClient?.close()
+        liveEpoch++
+        val old = liveClient
         liveClient = null
+        old?.close()
     }
 
     fun onScreenMutated() {
@@ -214,7 +229,6 @@ class Agent(private val svc: AgentService) {
         svc.overlay.userText(text)
         if (!final) {
             // A task starts on the final text only. Partial text changes while the user speaks.
-            if (reply == null && !busy && nearField) earlyOpen(text)
             return
         }
         earlyOpenName = null
@@ -351,6 +365,16 @@ class Agent(private val svc: AgentService) {
             return
         }
 
+        // Local answers take priority over cloud sessions (including when an API quota is exhausted).
+        if (!busy && liveClient == null) {
+            LocalTools.answer(svc, trimmed)?.let { showLocalAnswer(it); return }
+            Instant.match(trimmed, lastScroll, svc.apps)?.let { lines ->
+                runInstant(lines)
+                if (lines.any { it.startsWith("open") }) conversation.record(ConversationTurn(trimmed, "", lines.joinToString("; ")))
+                return
+            }
+        }
+
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
         if ((prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime") &&
             (liveClient != null || startLiveIfSelected())) {
@@ -397,7 +421,11 @@ class Agent(private val svc: AgentService) {
             }
         }
 
-        // 5. Full Multi-Action Streaming AI Task.
+        // 5. Full Multi-Action Streaming AI Task. No network calls or accidental action replay offline.
+        if (!SanaConnectivity.online(svc) && prefs.provider != "claude") {
+            showLocalAnswer(uiRes.getString(R.string.sana_offline_help))
+            return
+        }
         startTask(trimmed, Instant.leadingOpen(trimmed, svc.apps))
     }
 
@@ -680,7 +708,9 @@ class Agent(private val svc: AgentService) {
     }
 
     private fun makePlanner(): Planner? {
-        val primary = makeSinglePlanner(prefs.provider) ?: return null
+        val liveProvider = prefs.provider in setOf("skydive", "gemini_live", "openai_realtime")
+        val liveCoolingDown = liveProvider && SystemClock.elapsedRealtime() < liveRetryAfter
+        val primary = if (liveCoolingDown && prefs.backupProvider != "off") null else makeSinglePlanner(prefs.provider)
         val backups = ArrayList<Planner>()
         // 1. OpenRouter model-level backup (instant failover to second OpenRouter model on the same key)
         if (prefs.provider == "openrouter") {
@@ -703,8 +733,10 @@ class Agent(private val svc: AgentService) {
                 makeSinglePlanner(bp)?.let { backups += it }
             }
         }
-        if (backups.isEmpty()) return primary
-        return FailoverPlanner(primary, backups) { from, to, reason ->
+        val selected = primary ?: backups.removeFirstOrNull() ?: return null
+        if (primary == null) main.post { svc.overlay.detail(uiRes.getString(R.string.status_failover_fmt, selected.name.substringBefore(':'))) }
+        if (backups.isEmpty()) return selected
+        return FailoverPlanner(selected, backups) { from, to, reason ->
             log("backup failover: $from failed ($reason) -> switching to $to")
             main.post {
                 svc.overlay.detail(uiRes.getString(R.string.status_failover_fmt, to.substringBefore(':')))

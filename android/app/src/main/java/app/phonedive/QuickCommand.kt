@@ -55,11 +55,11 @@ object QuickCommandMatcher {
         ),
         QuickCommand.ScrollDown to setOf(
             "scroll down", "swipe down", "page down", "down",
-            "انزل", "انزل لتحت", "مرر لتحت", "لتحت",
+            "انزل", "انزل تحت", "انزل لتحت", "الريل التالي", "الريل اللي بعده", "next reel", "مرر لتحت", "لتحت",
         ),
         QuickCommand.ScrollUp to setOf(
             "scroll up", "swipe up", "page up", "up",
-            "اطلع", "اطلع لفوق", "مرر لفوق", "لفوق",
+            "اطلع", "اطلع فوق", "اطلع لفوق", "الريل السابق", "previous reel", "مرر لفوق", "لفوق",
         ),
         QuickCommand.CloseApp to setOf(
             "close it", "close this", "close this app", "close the app", "close app",

@@ -455,7 +455,7 @@
     <string name="wake_ar_unavailable">درّب كلمة النداء من الإعدادات أولًا، أو اضغط للتحدث.</string>
     <string name="wake_train_title">تدريب كلمة النداء</string>
     <string name="wake_train_phrase">كلمة النداء التي تختارها</string>
-    <string name="wake_train_intro">اكتب أي نداء وسجله ثلاث مرات في مكان هادئ. اضغط تسجيل وانطق النداء فقط. تبقى الخصائص الصوتية على الهاتف ولا يتم حفظ الصوت الخام.</string>
+    <string name="wake_train_intro">اختَر أحد النداءات الثلاثة وسجّله ثلاث مرات بمكان هادئ. افتح التدريب مرة أخرى لتسجيل النداء التالي؛ تبقى النداءات السابقة محفوظة. تُحفظ الخصائص الصوتية محليًا فقط.</string>
     <string name="wake_train_count">العينات: %1$d / 3</string>
     <string name="wake_train_record">تسجيل عينة</string>
     <string name="wake_train_speak">انطق كلمة النداء الآن ثم اسكت.</string>
@@ -493,9 +493,9 @@
     <string name="journal_delete_question">حذف هذه الملاحظة؟</string>
     <string name="wake_train_silenced">أندرويد كتم المايك. أوقف الجلسات الصوتية الأخرى، وافصل البلوتوث إذا لزم، ثم جرّب.</string>
     <string name="voice_isolation_title">عزل صوت المايك</string>
-    <string name="voice_isolation_hint">يسمع من المايك مع تقليل الصدى والضجيج إذا دعم الجهاز ذلك، وخفض صوت الوسائط مؤقتًا أثناء الطلب الصوتي. لا يضمن عزل شخص واحد بالكامل.</string>
-    <string name="media_guard_title">حماية من صوت الفيديوهات</string>
-    <string name="media_guard_hint">يطلب من الوسائط التوقف مؤقتًا أثناء طلب صوتي. إذا استمر تشغيلها، يكتم بث المايك حتى يتوقف الصوت.</string>
+    <string name="voice_isolation_hint">يستخدم المايك مع تقليل الصدى والضجيج إذا دعمه الجهاز، دون تغيير صوت الفيديو. لا يضمن فصل صوت واحد تمامًا.</string>
+    <string name="media_guard_title">اختياري: إيقاف الاستماع أثناء الوسائط</string>
+    <string name="media_guard_hint">متوقف افتراضيًا. عند تفعيله يتوقف إدخال المايك أثناء تشغيل الوسائط المسموعة دون طلب تغيير مستوى الصوت.</string>
     <string name="media_guard_paused">أوقف الفيديو مؤقتًا للتحدث مع سَنا.</string>
     <string name="focus_title">التركيز: حظر التطبيقات</string>
     <string name="focus_choose">اختيار التطبيقات المحظورة</string>
@@ -509,4 +509,5 @@
     <string name="focus_screen_hint">أنت اخترت تقييد هذا التطبيق. يمكنك العودة أو إلغاء الحظر في أي وقت.</string>
     <string name="focus_home">العودة للرئيسية</string>
     <string name="focus_remove">إلغاء الحظر</string>
+    <string name="sana_offline_help">أنت غير متصل بالإنترنت. بقدر أفتح التطبيقات وأمرر الشاشة وأحسب وأجاوب عن الجهاز وأحفظ ملاحظاتك محليًا. هالطلب بحاجة لاتصال.</string>
 </resources>

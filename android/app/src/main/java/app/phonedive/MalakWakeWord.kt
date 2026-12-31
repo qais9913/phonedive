@@ -17,11 +17,7 @@ class WakeWord(context: Context, private val arabic: () -> Boolean, onWake: () -
 }
 
 internal object MalakPhrase {
-    fun matches(text: String): Boolean {
-        val normalized = text.replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
-            .replace(Regex("[أإآٱ]"), "ا").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-        return normalized == "يا سنا" || normalized == "يا ملك" || normalized == "يا ابو ملك"
-    }
+    fun matches(text: String): Boolean = SanaWakeAliases.accepted(text)
 }
 
 /** No OS language pack or cloud recognizer. Only local acoustic templates enrolled by the owner. */
@@ -36,16 +32,20 @@ internal class MalakWakeWord(private val context: Context, private val onWake: (
 
     fun start() {
         if (released || capture.active) return
-        val profile = WakeProfileStore.load(context)
+        val profiles = WakeProfileStore.loadAll(context)
         val id = ++generation
-        if (profile == null) { main.post { if (!released && generation == id) unavailable() }; return }
+        if (profiles.isEmpty()) { main.post { if (!released && generation == id) unavailable() }; return }
         capture.start(continuous = true, onSegment = { pcm ->
             val template = WakeAcoustics.features(pcm)
-            val distances = if (template != null) profile.samples.map { WakeAcoustics.distance(template, it) }.sorted() else emptyList()
-            val median = distances.getOrNull(1)
-            val match = median != null && median <= profile.threshold
-            matchDiagnostic = if (median == null || !median.isFinite()) "—"
-                else String.format(java.util.Locale.US, "%.2f / %.2f", median, profile.threshold)
+            val scores = if (template != null) profiles.mapNotNull { profile ->
+                val median = profile.samples.map { WakeAcoustics.distance(template, it) }.sorted().getOrNull(1)
+                median?.let { Triple(profile.phrase, it, profile.threshold) }
+            } else emptyList()
+            // Compare each enrolled phrase independently, not a pooled set of unrelated utterances.
+            val best = scores.minByOrNull { it.second / it.third }
+            val match = best != null && best.second <= best.third
+            matchDiagnostic = if (best == null || !best.second.isFinite()) "—"
+                else String.format(java.util.Locale.US, "%s %.2f / %.2f", best.first, best.second, best.third)
             if (match) {
                 main.post { if (!released && id == generation) { capture.stop(); chime(); onWake() } }
                 true
